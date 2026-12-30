@@ -1,0 +1,52 @@
+namespace fastmath;
+
+// Verified Blood v0.0.28 syntax:
+// - `let` bindings are mutable without `let mut`
+// - `loop (i: u64 = 0u64, ...)` replaces `recur`
+// - `@export` functions are non-generic and free of `fails` clauses
+
+@export("FASTMATH_VERSION_CODE")
+pub const VERSION_CODE: u32 = 1u32
+
+@export("fastmath_add")
+pub fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+@export("fastmath_dot")
+pub fn dot(xs: [f64], ys: [f64]) -> f64 {
+    let n: u64 = if xs.len() < ys.len() { xs.len() } else { ys.len() }
+    loop (i: u64 = 0u64, acc: f64 = 0.0) {
+        if i >= n { break acc }
+        continue(i + 1u64, acc + xs[i] * ys[i])
+    }
+}
+
+@export("fastmath_scale_inplace")
+pub fn scale_inplace(mut xs: [f64], factor: f64) {
+    loop (i: u64 = 0u64) {
+        if i >= xs.len() { break }
+        xs[i] = xs[i] * factor
+        continue(i + 1u64)
+    }
+}
+
+@export("fastmath_count_byte")
+pub fn count_byte(data: [u8], needle: u8) -> u64 {
+    loop (i: u64 = 0u64, count: u64 = 0u64) {
+        if i >= data.len() { break count }
+        let next = if data[i] == needle { count + 1u64 } else { count }
+        continue(i + 1u64, next)
+    }
+}
+
+@export("fastmath_divmod")
+pub fn divmod(a: i64, b: i64, mut rem: i64) -> i64 {
+    rem = a % b
+    a / b
+}
+
+@export("fastmath_checked_div")
+pub fn checked_div(a: i64, b: i64) -> i64 {
+    a / b
+}

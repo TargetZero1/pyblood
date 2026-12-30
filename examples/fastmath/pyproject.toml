@@ -1,0 +1,19 @@
+[build-system]
+requires = ["pyblood>=0.1.0"]
+build-backend = "pyblood"
+
+[project]
+name = "fastmath"
+version = "0.1.0"
+description = "Sample Blood extension compiled with PyBlood"
+requires-python = ">=3.11"
+
+[tool.pyblood]
+module-name = "fastmath"
+extension-name = "_fastmath"
+rt-prefix = "fastmath"
+symbol-prefix = "fastmath_"
+python-source = "python"
+blood-package = "."
+min-python = "3.11"
+release-gil = true
