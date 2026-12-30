@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Build and release artifacts
+build/
+dist/
+release/
+*.pyd
+*.so
+*.dylib
+*.dll
+*.lib
+*.exp
+*.obj
+*.o
+*.a
+*.whl
+*.tar.gz
+
+# Blood cache/state
+.blood/
