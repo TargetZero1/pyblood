@@ -1,159 +1,227 @@
-"""Generates the PyBlood brand icon for README and GitHub.
+"""Generates the PyBlood GitHub / Reddit social banner from docs/logo.png.
 
     python docs/brand_assets.py
 
 Outputs:
-  - docs/logo.png  (512x512 rounded-square icon)
+  - docs/social.png  (1280x640 social preview & Reddit launch banner)
 """
 
 from __future__ import annotations
 
-import math
+import io
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+import resvg_py
+from PIL import Image, ImageDraw, ImageFont
 
 DIR = Path(__file__).resolve().parent
+LOGO_PATH = DIR / "logo.png"
+OUT_SOCIAL = DIR / "social.png"
+
+WIDTH, HEIGHT = 1280, 640
 
 
-def _draw_droplet_points(cx: float, cy: float, width: float, height: float, steps: int = 96):
-    """Build a crisp symmetrical teardrop polygon centered vertically near (cx, cy)."""
-    pts: list[tuple[float, float]] = []
-    top_y = cy - height * 0.52
-    bot_y = cy + height * 0.48
-    for i in range(steps):
-        t = (i / steps) * 2.0 * math.pi
-        # Classic smooth teardrop parametric curve.
-        x = math.sin(t) * (1.0 - math.cos(t)) * 0.5 * (width * 0.80)
-        y = -math.cos(t) * 0.5 * (bot_y - top_y) + (top_y + bot_y) * 0.5
-        pts.append((cx + x, y))
-    return pts
+def _load_font(candidates: tuple[str, ...], size: int) -> ImageFont.ImageFont:
+    for base in (
+        Path("C:/Windows/Fonts"),
+        Path("/usr/share/fonts/truetype/dejavu"),
+        Path("/usr/share/fonts/truetype/liberation"),
+        Path("/System/Library/Fonts/Supplemental"),
+    ):
+        for name in candidates:
+            path = base / name
+            if path.is_file():
+                return ImageFont.truetype(str(path), size)
+    return ImageFont.load_default()
 
 
-def _make_background(s: int) -> Image.Image:
-    pad = int(s * 0.055)
-    rad = int(s * 0.21)
+def _bg_svg() -> str:
+    """Atmospheric obsidian-navy background echoing Paperbat's social.png."""
+    dots: list[str] = []
+    for gx in range(88, WIDTH - 60, 44):
+        for gy in range(44, HEIGHT - 90, 44):
+            # Keep dot grid faint and subtle near the center.
+            dist_c = ((gx - WIDTH * 0.5) / 560.0) ** 2 + ((gy - HEIGHT * 0.45) / 300.0) ** 2
+            op = max(0.03, min(0.14, 0.13 - dist_c * 0.04))
+            dots.append(f'<circle cx="{gx}" cy="{gy}" r="1.4" fill="#cbd5e1" fill-opacity="{op:.2f}"/>')
+    dots_markup = "\n    ".join(dots)
 
-    grad = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(grad)
-    top_col = (28, 16, 26)
-    bot_col = (13, 21, 38)
-    for y in range(pad, s - pad):
-        t = (y - pad) / max(1, (s - 2 * pad))
-        r = int(top_col[0] + (bot_col[0] - top_col[0]) * t)
-        g = int(top_col[1] + (bot_col[1] - top_col[1]) * t)
-        b = int(top_col[2] + (bot_col[2] - top_col[2]) * t)
-        gd.line((pad, y, s - pad, y), fill=(r, g, b, 255))
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}">
+  <defs>
+    <linearGradient id="baseBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0e18"/>
+      <stop offset="52%" stop-color="#080b12"/>
+      <stop offset="100%" stop-color="#0a0e1b"/>
+    </linearGradient>
+    <radialGradient id="crimsonGlow" cx="0.06" cy="0.06" r="0.52">
+      <stop offset="0%" stop-color="#e5484d" stop-opacity="0.56"/>
+      <stop offset="45%" stop-color="#9f1239" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iconHalo" cx="0.22" cy="0.33" r="0.26">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#6d28d9" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violetGlow" cx="0.96" cy="0.94" r="0.52">
+      <stop offset="0%" stop-color="#6d28d9" stop-opacity="0.55"/>
+      <stop offset="48%" stop-color="#2563eb" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#080b12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topArc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff6b6b" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#e11d48" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#e11d48" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="botArc" x1="1" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.58"/>
+      <stop offset="50%" stop-color="#3b82f6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="blurSoft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+  <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#baseBg)"/>
+  <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#crimsonGlow)"/>
+  <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#violetGlow)"/>
+  <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#iconHalo)"/>
+  <!-- Sweeping translucent glass light ribbons -->
+  <path d="M -60 -10 C 120 120, 290 125, 430 -40" fill="none" stroke="url(#topArc)" stroke-width="46" opacity="0.45" filter="url(#blurSoft)"/>
+  <path d="M -30 -20 C 100 100, 275 108, 410 -50" fill="none" stroke="#fda4af" stroke-opacity="0.22" stroke-width="2"/>
+  <path d="M 860 690 C 980 510, 1140 460, 1340 500" fill="none" stroke="url(#botArc)" stroke-width="58" opacity="0.55" filter="url(#blurSoft)"/>
+  <path d="M 885 680 C 1000 520, 1150 475, 1330 512" fill="none" stroke="#a78bfa" stroke-opacity="0.28" stroke-width="2"/>
+  <g>
+    {dots_markup}
+  </g>
+</svg>"""
 
-    # Subtle crimson radial glow behind the droplet.
-    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    glow_d = ImageDraw.Draw(glow)
-    cx, cy = s * 0.5, s * 0.50
-    for r_frac, alpha in ((0.44, 30), (0.34, 44), (0.24, 58)):
-        rr = s * r_frac
-        glow_d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=(229, 72, 77, alpha))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.07)))
-    grad = Image.alpha_composite(grad, glow)
 
-    mask = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((pad, pad, s - pad, s - pad), radius=rad, fill=255)
-    tile = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    tile.paste(grad, (0, 0), mask)
+def _draw_stat_card(
+    canvas: Image.Image,
+    rect: tuple[int, int, int, int],
+    accent_hex: str,
+    accent_end_hex: str,
+    big_text: str,
+    sub_text: str,
+    big_font: ImageFont.ImageFont,
+    sub_font: ImageFont.ImageFont,
+) -> None:
+    x0, y0, x1, y1 = rect
+    w, h = x1 - x0, y1 - y0
+    card_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">
+  <defs>
+    <linearGradient id="cb" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#141a2b" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0b0f1b" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="{accent_hex}" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="{accent_end_hex}" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="{accent_end_hex}" stop-opacity="0.18"/>
+    </linearGradient>
+    <clipPath id="cc">
+      <rect x="0" y="0" width="{w}" height="{h}" rx="18" ry="18"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#cc)">
+    <rect x="0" y="0" width="{w}" height="{h}" fill="url(#cb)"/>
+    <rect x="0" y="0" width="{w}" height="4" fill="url(#rim)"/>
+    <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="17" ry="17" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1.5"/>
+  </g>
+</svg>"""
+    png = resvg_py.svg_to_bytes(svg_string=card_svg, width=w, height=h, shape_rendering="geometric_precision")
+    card_im = Image.open(io.BytesIO(png)).convert("RGBA")
+    canvas.alpha_composite(card_im, (x0, y0))
 
-    # Crisp 2px outer border at 2x supersampling (~1px final).
-    border = ImageDraw.Draw(tile)
-    border.rounded_rectangle(
-        (pad, pad, s - pad, s - pad),
-        radius=rad,
-        outline=(255, 255, 255, 34),
-        width=max(2, s // 256),
+    draw = ImageDraw.Draw(canvas)
+    draw.text((x0 + 26, y0 + 24), big_text, fill=(248, 250, 252, 255), font=big_font)
+    draw.text((x0 + 26, y0 + 78), sub_text, fill=(148, 163, 184, 255), font=sub_font)
+
+
+def build_social_banner() -> Image.Image:
+    if not LOGO_PATH.is_file():
+        raise FileNotFoundError(f"missing {LOGO_PATH}")
+
+    bg_bytes = resvg_py.svg_to_bytes(
+        svg_string=_bg_svg(), width=WIDTH, height=HEIGHT, shape_rendering="geometric_precision"
     )
-    return tile
+    canvas = Image.open(io.BytesIO(bg_bytes)).convert("RGBA")
 
+    # Hero logo on left
+    logo = Image.open(LOGO_PATH).convert("RGBA").resize((206, 206), Image.Resampling.LANCZOS)
+    canvas.alpha_composite(logo, (108, 114))
 
-def draw_icon(size: int = 512) -> Image.Image:
-    s = size * 2
-    img = _make_background(s)
-    cx = s * 0.5
-    cy = s * 0.50
+    # Hero title + crimson square period + subtitle
+    title_font = _load_font(("segoeuib.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"), 102)
+    sub_font = _load_font(("segoeui.ttf", "DejaVuSans.ttf", "arial.ttf"), 29)
+    card_big_font = _load_font(("segoeuib.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"), 37)
+    card_sub_font = _load_font(("segoeui.ttf", "DejaVuSans.ttf", "arial.ttf"), 19)
+    mono_font = _load_font(("consola.ttf", "DejaVuSansMono.ttf", "cour.ttf"), 19)
 
-    # Geometric angle brackets framing the Blood droplet with clean spacing.
-    brackets = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(brackets)
-    sw = int(s * 0.052)
+    draw = ImageDraw.Draw(canvas)
+    title_x, title_y = 356, 122
+    title_text = "PyBlood"
+    draw.text((title_x, title_y), title_text, fill=(255, 255, 255, 255), font=title_font)
 
-    # Left chevron '<' in steel blue (#38bdf8)
-    left_pts = [
-        (s * 0.285, s * 0.34),
-        (s * 0.145, s * 0.50),
-        (s * 0.285, s * 0.66),
-    ]
-    bd.line(left_pts, fill=(56, 189, 248, 255), width=sw, joint="curve")
-    for px, py in (left_pts[0], left_pts[2]):
-        r = sw * 0.49
-        bd.ellipse((px - r, py - r, px + r, py + r), fill=(56, 189, 248, 255))
+    bbox = draw.textbbox((title_x, title_y), title_text, font=title_font)
+    # Align the crimson square period with the baseline of flat-bottom letters (not the 'y' descender).
+    baseline_y = draw.textbbox((title_x, title_y), "Blood", font=title_font)[3]
+    dot_size = 20
+    dot_x = bbox[2] + 10
+    dot_y = baseline_y - dot_size
+    draw.rectangle((dot_x, dot_y, dot_x + dot_size, dot_y + dot_size), fill=(229, 72, 77, 255))
 
-    # Right chevron '>' in warm Python gold (#facc15)
-    right_pts = [
-        (s * 0.715, s * 0.34),
-        (s * 0.855, s * 0.50),
-        (s * 0.715, s * 0.66),
-    ]
-    bd.line(right_pts, fill=(250, 204, 21, 255), width=sw, joint="curve")
-    for px, py in (right_pts[0], right_pts[2]):
-        r = sw * 0.49
-        bd.ellipse((px - r, py - r, px + r, py + r), fill=(250, 204, 21, 255))
-
-    b_glow = brackets.filter(ImageFilter.GaussianBlur(radius=int(s * 0.015)))
-    img = Image.alpha_composite(img, b_glow)
-    img = Image.alpha_composite(img, brackets)
-
-    # Soft shadow under droplet.
-    drop_pts = _draw_droplet_points(cx, cy, width=s * 0.32, height=s * 0.46)
-    shadow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).polygon([(x, y + s * 0.018) for x, y in drop_pts], fill=(0, 0, 0, 125))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.022)))
-    img = Image.alpha_composite(img, shadow)
-
-    # Main crimson Blood droplet with vertical gradient.
-    drop_mask = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(drop_mask).polygon(drop_pts, fill=255)
-    drop_grad = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(drop_grad)
-    y0 = int(min(p[1] for p in drop_pts))
-    y1 = int(max(p[1] for p in drop_pts))
-    for y in range(y0, y1 + 1):
-        t = (y - y0) / max(1, (y1 - y0))
-        r = int(248 + (185 - 248) * t)
-        g = int(102 + (28 - 102) * t)
-        b = int(102 + (44 - 102) * t)
-        dd.line((0, y, s, y), fill=(r, g, b, 255))
-
-    img.paste(drop_grad, (0, 0), drop_mask)
-
-    # Sleek curved specular highlight on the lower-left curve of the droplet.
-    spec = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(spec)
-    sd.arc(
-        (cx - s * 0.115, cy - s * 0.005, cx + s * 0.095, cy + s * 0.185),
-        start=118,
-        end=178,
-        fill=(255, 255, 255, 115),
-        width=int(s * 0.022),
+    draw.text(
+        (title_x + 4, title_y + 134),
+        "Compile Blood functions into native Python abi3 wheels.",
+        fill=(203, 213, 225, 255),
+        font=sub_font,
     )
-    spec = spec.filter(ImageFilter.GaussianBlur(radius=int(s * 0.006)))
-    spec_clipped = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    spec_clipped.paste(spec, (0, 0), drop_mask)
-    img = Image.alpha_composite(img, spec_clipped)
 
-    return img.resize((size, size), Image.Resampling.LANCZOS)
+    # 4 stat cards matching Paperbat's layout
+    card_y0, card_y1 = 368, 496
+    card_w, gap = 258, 22
+    start_x = (WIDTH - (4 * card_w + 3 * gap)) // 2
+    cards = [
+        ("#ef4444", "#fb7185", "37.4 KB", "Pure-Python Wheel"),
+        ("#06b6d4", "#38bdf8", "cp310 / 311", "Automatic abi3"),
+        ("#10b981", "#34d399", "Zero-Copy", "Py_buffer & Slices"),
+        ("#8b5cf6", "#a78bfa", "Trap Safe", "BloodTrapError"),
+    ]
+    for idx, (c1, c2, big, sub) in enumerate(cards):
+        cx0 = start_x + idx * (card_w + gap)
+        _draw_stat_card(canvas, (cx0, card_y0, cx0 + card_w, card_y1), c1, c2, big, sub, card_big_font, card_sub_font)
+
+    # Hairline footer divider + metadata row (alpha-composited so opacity applies)
+    div_y = 556
+    overlay = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    od.line((start_x, div_y, start_x + 4 * card_w + 3 * gap, div_y), fill=(255, 255, 255, 38), width=1)
+    canvas.alpha_composite(overlay)
+    draw.text(
+        (start_x, div_y + 22),
+        "Two-Stage C11 abi3  \u00b7  PEP 517/660  \u00b7  Auto .pyi  \u00b7  MIT",
+        fill=(148, 163, 184, 255),
+        font=mono_font,
+    )
+    repo_label = "github.com/TargetZero1/pyblood"
+    rb = draw.textbbox((0, 0), repo_label, font=mono_font)
+    rw = rb[2] - rb[0]
+    draw.text(
+        (start_x + 4 * card_w + 3 * gap - rw, div_y + 22),
+        repo_label,
+        fill=(244, 63, 94, 255),
+        font=mono_font,
+    )
+
+    return canvas
 
 
 def main() -> None:
-    out_path = DIR / "logo.png"
-    icon = draw_icon(512)
-    icon.save(out_path, format="PNG", optimize=True)
-    print(f"wrote {out_path} ({out_path.stat().st_size} bytes)")
+    banner = build_social_banner()
+    banner.save(OUT_SOCIAL, format="PNG", optimize=True)
+    print(f"wrote {OUT_SOCIAL} ({OUT_SOCIAL.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":
