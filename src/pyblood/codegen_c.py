@@ -166,6 +166,10 @@ def _emit_wrapper(
                     f"    {const_kw}{p.elem_type} *arg_{idx}_ptr = arg_{idx}_len == 0 ? NULL : ({const_kw}{p.elem_type} *){bv}.buf;",
                 ]
             )
+            if p.elem_type == "bool":
+                lines.append(
+                    f"    if (pyblood_check_bool_slice(arg_{idx}_ptr, arg_{idx}_len) != 0) {{ {cleanup_stmt(active_bufs)}return NULL; }}"
+                )
             call_args[p.name] = f"arg_{idx}_ptr, arg_{idx}_len"
 
     for oidx, p in enumerate(out_params):

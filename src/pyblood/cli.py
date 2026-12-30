@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from pyblood.audit import audit_wheel, format_audit_report
 from pyblood.backend import build_extension, build_sdist, build_wheel
 from pyblood.codegen_c import python_name_for_export
 from pyblood.config import load_config
@@ -109,12 +110,26 @@ def _cmd_develop(args: argparse.Namespace) -> int:
         output_dir=dest_dir,
         release=args.release,
         native_cpu=args.native_cpu or None,
+        incremental=True,
+        force=args.force,
     )
+    if outputs.skipped:
+        print(f"up-to-date: {outputs.link.extension_path} (pass --force to rebuild)")
+        return 0
     print(f"built {outputs.link.extension_path}")
     print(f"wrote {outputs.stub_pyi}")
     if outputs.link.companion_dll is not None:
         print(f"copied {outputs.link.companion_dll}")
     return 0
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    report = audit_wheel(args.wheel)
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        print(format_audit_report(report))
+    return 0 if report.ok else 1
 
 
 def _cmd_build(args: argparse.Namespace) -> int:
@@ -125,7 +140,13 @@ def _cmd_build(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     do_wheel = args.wheel or (not args.wheel and not args.sdist)
     do_sdist = args.sdist or (not args.wheel and not args.sdist)
-    settings = {"native_cpu": True} if args.native_cpu else {}
+    settings: dict[str, Any] = {}
+    if args.native_cpu:
+        settings["native_cpu"] = True
+    if args.no_relr:
+        settings["no_relr"] = True
+    if args.blood_cpu:
+        settings["blood_cpu"] = args.blood_cpu
 
     old_cwd = Path.cwd()
     os.chdir(project_dir)
@@ -182,6 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dev.add_argument("--project", default=".", help="Project directory")
     p_dev.add_argument("--release", action="store_true", help="Build Blood core in release mode")
     p_dev.add_argument("--native-cpu", action="store_true", help="Allow host-specific CPU features")
+    p_dev.add_argument("--force", action="store_true", help="Force rebuild even when up-to-date")
     p_dev.set_defaults(func=_cmd_develop)
 
     p_bld = sub.add_parser("build", help="Build abi3 wheel and/or source distribution")
@@ -190,7 +212,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_bld.add_argument("--wheel", action="store_true", help="Build wheel only")
     p_bld.add_argument("--sdist", action="store_true", help="Build sdist only")
     p_bld.add_argument("--native-cpu", action="store_true", help="Allow host-specific CPU features")
+    p_bld.add_argument("--no-relr", action="store_true", help="Force BLOOD_NO_RELR=1 on Linux")
+    p_bld.add_argument("--blood-cpu", default=None, help="Explicit BLOOD_CPU target value")
     p_bld.set_defaults(func=_cmd_build)
+
+    p_aud = sub.add_parser("audit", help="Verify wheel RECORD hashes, DLL layout, and hygiene")
+    p_aud.add_argument("wheel", help="Path to a .whl file")
+    p_aud.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_aud.set_defaults(func=_cmd_audit)
 
     p_bch = sub.add_parser("bench", help="Build a release extension and print size/time metrics")
     p_bch.add_argument("--project", default=".", help="Project directory")

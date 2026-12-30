@@ -201,6 +201,17 @@ def emit_runtime_helpers(use_buffer: bool, header: HeaderModule) -> list[str]:
                 "    }",
                 "    return 0;",
                 "}",
+                "",
+                "static int pyblood_check_bool_slice(const bool *ptr, size_t len) {",
+                "    const unsigned char *bytes = (const unsigned char *)ptr;",
+                "    for (size_t i = 0; i < len; i++) {",
+                "        if (bytes[i] > 1) {",
+                '            PyErr_SetString(PyExc_ValueError, "bool buffer element must be 0 or 1");',
+                "            return -1;",
+                "        }",
+                "    }",
+                "    return 0;",
+                "}",
             ]
         )
     return lines

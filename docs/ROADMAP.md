@@ -12,10 +12,12 @@ PyBlood ships in focused vertical slices from a working PEP 517/660 `abi3` bridg
 - [x] CLI (`init`, `inspect-header`, `doctor`, `develop`, `build`, `bench`), `examples/fastmath`, unit tests, and live native C11 `abi3` compile+import tests.
 
 ## Cycle 2 (`v0.2.0`)
-- [ ] End-to-end live Blood -> CPython wheel compile and import verification via `blood` / `bloodup`.
-- [ ] Refined Windows sibling DLL loader (`os.add_dll_directory`) and wheel audit check confirming companion `<mod>_blood.dll` bundling.
-- [ ] Explicit `BLOOD_NO_RELR=1` / `BLOOD_CPU=generic` / `--native-cpu` controls and macOS deployment target tagger tests on real Mach-O binaries.
-- [ ] Faster incremental `pyblood develop` loop skipping unchanged headers/artifacts.
+- [x] Wheel auditor (`pyblood audit`), Windows sibling DLL loader verification, and automatic fail-closed audit inside `build_wheel`.
+- [x] Explicit `BLOOD_NO_RELR=1` / `BLOOD_CPU=generic` / `--no-relr` / `--blood-cpu` / `--native-cpu` controls and BloodUp toolchain fallback discovery.
+- [x] Fat/universal Mach-O `LC_BUILD_VERSION` / `LC_VERSION_MIN_MACOSX` deployment target reader (floor `14.4`).
+- [x] Fast incremental `pyblood develop` fingerprint cache with `--force` override.
+- [x] Upstream `a524c11` (`#12716`) `[bool]` / `mut [bool]` byte validation raising `ValueError` on bytes `> 1`.
+- [x] End-to-end `blood` CLI -> native DLL + `.pyd` -> `.whl` -> `audit_wheel` -> `import` integration test (real `blood` binary verification still pending `blood` + `clang` install on host).
 
 ## Cycle 3 (`v0.3.0`)
 - [ ] Sink-callback single-pass `str`/`bytes` returns.

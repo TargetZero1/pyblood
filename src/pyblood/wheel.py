@@ -19,6 +19,8 @@ MACOS_MIN_FLOOR = (14, 4)
 _FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 _MH_MAGIC_64 = 0xFEEDFACF
 _MH_CIGAM_64 = 0xCFFAEDFE
+_FAT_MAGIC = 0xCAFEBABE
+_FAT_CIGAM = 0xBEBAFECA
 _LC_VERSION_MIN_MACOSX = 0x24
 _LC_BUILD_VERSION = 0x32
 
@@ -42,12 +44,10 @@ _SDIST_SKIP_DIRS = frozenset(
 _SDIST_SKIP_EXTS = frozenset({".pyc", ".pyo", ".pyd", ".so", ".dll", ".dylib", ".obj", ".o", ".a"})
 
 
-def read_macho_minos(path: Path | str) -> tuple[int, int] | None:
-    """Read minimum macOS version from a 64-bit Mach-O binary."""
-    data = Path(path).read_bytes()
-    if len(data) < 32:
+def _read_single_macho_minos(data: bytes, base: int) -> tuple[int, int] | None:
+    if len(data) - base < 32:
         return None
-    magic = struct.unpack_from("<I", data, 0)[0]
+    magic = struct.unpack_from("<I", data, base)[0]
     if magic == _MH_MAGIC_64:
         endian = "<"
     elif magic == _MH_CIGAM_64:
@@ -55,8 +55,8 @@ def read_macho_minos(path: Path | str) -> tuple[int, int] | None:
     else:
         return None
 
-    _, _, _, ncmds, sizeofcmds, _, _ = struct.unpack_from(f"{endian}IIIIIII", data, 4)
-    offset = 32
+    _, _, _, ncmds, sizeofcmds, _, _ = struct.unpack_from(f"{endian}IIIIIII", data, base + 4)
+    offset = base + 32
     end = min(len(data), offset + sizeofcmds)
     for _ in range(ncmds):
         if offset + 8 > end:
@@ -73,6 +73,28 @@ def read_macho_minos(path: Path | str) -> tuple[int, int] | None:
             return ((version >> 16) & 0xFFFF, (version >> 8) & 0xFF)
         offset += cmdsize
     return None
+
+
+def read_macho_minos(path: Path | str) -> tuple[int, int] | None:
+    """Read minimum macOS version from a 64-bit or fat/universal Mach-O binary."""
+    data = Path(path).read_bytes()
+    if len(data) < 8:
+        return None
+    magic_be = struct.unpack_from(">I", data, 0)[0]
+    if magic_be in (_FAT_MAGIC, _FAT_CIGAM):
+        endian = ">" if magic_be == _FAT_MAGIC else "<"
+        nfat = struct.unpack_from(f"{endian}I", data, 4)[0]
+        found: list[tuple[int, int]] = []
+        for idx in range(nfat):
+            entry_off = 8 + idx * 20
+            if entry_off + 20 > len(data):
+                break
+            _, _, slice_offset, _, _ = struct.unpack_from(f"{endian}IIIII", data, entry_off)
+            ver = _read_single_macho_minos(data, slice_offset)
+            if ver is not None:
+                found.append(ver)
+        return max(found) if found else None
+    return _read_single_macho_minos(data, 0)
 
 
 def _platform_tag(
@@ -172,7 +194,7 @@ def format_metadata(
     return "\n".join(lines)
 
 
-def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.1.0") -> str:
+def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.2.0") -> str:
     """Render dist-info/WHEEL content."""
     pure = "true" if root_is_purelib else "false"
     return "\n".join(

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+### Added
+- `pyblood audit <wheel.whl> [--json]` verifying PEP 427 `RECORD` SHA-256 hashes, Windows sibling `*_blood.dll` placement and `os.add_dll_directory` loader presence, stray build artifacts (`.pdb`, `.exp`, `.implib`, `.obj`, `.o`), and privacy path leaks.
+- `build_blood_command()` exposing explicit `BLOOD_NO_RELR=1`, `BLOOD_CPU=generic`, `--no-relr`, `--blood-cpu`, `tool.pyblood.blood-cpu`, and `MACOSX_DEPLOYMENT_TARGET=14.4` controls across Linux, macOS, and Windows.
+- BloodUp native toolchain path fallback in `find_blood_executable()` (`%LOCALAPPDATA%\Blood\bin\blood.exe` on Windows, `~/.blood/bin/blood` on POSIX).
+- Fat/universal Mach-O header support (`0xCAFEBABE` / `0xBEBAFECA`) in `read_macho_minos()`, selecting the highest deployment target across slices with the `14.4` floor.
+- Incremental `pyblood develop` fingerprint caching (`build/pyblood/.build-state.json`) skipping unchanged rebuilds, plus `--force` to override.
+- Automatic `pyblood_check_bool_slice()` entry check for `[bool]` and `mut [bool]` buffers raising `ValueError` on bytes `> 1` to match upstream Blood `a524c11` (`#12716`).
+- End-to-end pipeline test (`tests/test_v020_features.py`) driving a fake `blood` CLI that compiles a real native DLL + import library, runs `build_wheel`, runs `audit_wheel`, imports the wrapper package with `os.add_dll_directory`, calls exports + `BloodTrapError` + `mut [bool]` rejection, and verifies incremental `develop` cache hits.
+
+### Changed
+- `build_wheel()` runs `audit_wheel()` automatically and fails closed on integrity or hygiene errors.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

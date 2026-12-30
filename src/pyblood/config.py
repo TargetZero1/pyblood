@@ -45,6 +45,7 @@ class PyBloodConfig:
     min_python: tuple[int, int]
     release_gil: bool
     native_cpu: bool
+    blood_cpu: str | None = None
     extra_cflags: tuple[str, ...] = field(default_factory=tuple)
     extra_ldflags: tuple[str, ...] = field(default_factory=tuple)
 
@@ -217,6 +218,12 @@ def load_config(project_dir: Path | str | None = None) -> PyBloodConfig:
     min_python = _parse_min_python(pyblood_tbl.get("min-python"))
     release_gil = bool(pyblood_tbl.get("release-gil", True))
     native_cpu = bool(pyblood_tbl.get("native-cpu", False))
+    blood_cpu_raw = pyblood_tbl.get("blood-cpu")
+    blood_cpu = (
+        str(blood_cpu_raw).strip()
+        if isinstance(blood_cpu_raw, str) and blood_cpu_raw.strip()
+        else None
+    )
     extra_cflags = _as_str_tuple(pyblood_tbl.get("cflags"), "tool.pyblood.cflags")
     extra_ldflags = _as_str_tuple(pyblood_tbl.get("ldflags"), "tool.pyblood.ldflags")
 
@@ -239,6 +246,7 @@ def load_config(project_dir: Path | str | None = None) -> PyBloodConfig:
         min_python=min_python,
         release_gil=release_gil,
         native_cpu=native_cpu,
+        blood_cpu=blood_cpu,
         extra_cflags=extra_cflags,
         extra_ldflags=extra_ldflags,
     )

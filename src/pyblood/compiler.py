@@ -212,29 +212,42 @@ def find_host_compiler(prefer_clang: bool = False) -> HostCompiler:
 
 
 def find_blood_executable() -> str | None:
-    """Locate the blood compiler executable on PATH."""
-    return shutil.which("blood")
+    """Locate the blood compiler on PATH or in BloodUp's native toolchain directory."""
+    on_path = shutil.which("blood")
+    if on_path:
+        return on_path
+    norm_os = normalize_os()
+    if norm_os == "windows":
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            tc_root = Path(local_app) / "Blood"
+            for cand in (tc_root / "bin" / "blood.exe", tc_root / "default" / "bin" / "blood.exe"):
+                if cand.is_file():
+                    return str(cand)
+    else:
+        home = Path.home()
+        for cand in (home / ".blood" / "bin" / "blood", home / ".blood" / "default" / "blood"):
+            if cand.is_file():
+                return str(cand)
+    return None
 
 
-def compile_blood_core(
+def build_blood_command(
     config: PyBloodConfig,
     build_dir: Path,
+    blood_bin: str = "blood",
     release: bool = True,
     native_cpu: bool | None = None,
-) -> BloodCoreArtifact:
-    """Stage 1: invoke `blood build` to emit the native library and verified C header."""
-    blood_bin = find_blood_executable()
-    if blood_bin is None:
-        raise CompileError(
-            "blood compiler not found on PATH; install it with BloodUp "
-            "(https://github.com/TargetZero1/bloodup)"
-        )
-
-    build_dir.mkdir(parents=True, exist_ok=True)
-    norm_os = normalize_os()
-    emit_kind = select_blood_emit_kind(norm_os)
+    no_relr: bool | None = None,
+    blood_cpu: str | None = None,
+    os_name: str | None = None,
+    machine: str | None = None,
+    base_env: dict[str, str] | None = None,
+) -> tuple[list[str], dict[str, str], BloodCoreArtifact]:
+    """Construct the Stage 1 `blood build` argv, env overrides, and expected artifact paths."""
+    norm_os = normalize_os(os_name)
+    emit_kind = select_blood_emit_kind(norm_os, machine)
     header_path = build_dir / f"{config.module_name}_blood.h"
-
     if emit_kind == "staticlib":
         core_path = build_dir / f"lib{config.module_name}_blood.a"
         import_lib: Path | None = None
@@ -267,33 +280,74 @@ def compile_blood_core(
         ]
     )
 
-    env = dict(os.environ)
-    use_native_cpu = config.native_cpu if native_cpu is None else native_cpu
-    if norm_os == "linux" and release and not use_native_cpu:
-        env.setdefault("BLOOD_NO_RELR", "1")
-        env.setdefault("BLOOD_CPU", "generic")
+    env = dict(os.environ if base_env is None else base_env)
+    use_native = config.native_cpu if native_cpu is None else native_cpu
+    if norm_os == "linux" and release:
+        if no_relr is True or (no_relr is None and not use_native):
+            env.setdefault("BLOOD_NO_RELR", "1")
+        if blood_cpu:
+            env["BLOOD_CPU"] = blood_cpu
+        elif config.blood_cpu:
+            env["BLOOD_CPU"] = config.blood_cpu
+        elif not use_native:
+            env.setdefault("BLOOD_CPU", "generic")
+    elif blood_cpu:
+        env["BLOOD_CPU"] = blood_cpu
     if norm_os == "darwin":
         env.setdefault("MACOSX_DEPLOYMENT_TARGET", "14.4")
 
+    return (
+        cmd,
+        env,
+        BloodCoreArtifact(
+            header_path=header_path,
+            core_path=core_path,
+            import_lib=import_lib,
+            runtime_dll=runtime_dll,
+            emit_kind=emit_kind,
+        ),
+    )
+
+
+def compile_blood_core(
+    config: PyBloodConfig,
+    build_dir: Path,
+    release: bool = True,
+    native_cpu: bool | None = None,
+    no_relr: bool | None = None,
+    blood_cpu: str | None = None,
+) -> BloodCoreArtifact:
+    """Stage 1: invoke `blood build` to emit the native library and verified C header."""
+    blood_bin = find_blood_executable()
+    if blood_bin is None:
+        raise CompileError(
+            "blood compiler not found on PATH; install it with BloodUp "
+            "(https://github.com/TargetZero1/bloodup)"
+        )
+    build_dir.mkdir(parents=True, exist_ok=True)
+    cmd, env, artifact = build_blood_command(
+        config=config,
+        build_dir=build_dir,
+        blood_bin=blood_bin,
+        release=release,
+        native_cpu=native_cpu,
+        no_relr=no_relr,
+        blood_cpu=blood_cpu,
+    )
     proc = subprocess.run(cmd, cwd=str(config.project_dir), env=env, capture_output=True, text=True)
     if proc.returncode != 0:
         raise CompileError(
             f"blood build failed ({proc.returncode}):\n{proc.stdout}\n{proc.stderr}".strip()
         )
-    if not header_path.is_file():
-        raise CompileError(f"blood build did not produce expected header {header_path}")
-    if not core_path.is_file():
-        raise CompileError(f"blood build did not produce expected artifact {core_path}")
-    if import_lib is not None and not import_lib.is_file():
-        raise CompileError(f"blood build did not produce expected import library {import_lib}")
-
-    return BloodCoreArtifact(
-        header_path=header_path,
-        core_path=core_path,
-        import_lib=import_lib,
-        runtime_dll=runtime_dll,
-        emit_kind=emit_kind,
-    )
+    if not artifact.header_path.is_file():
+        raise CompileError(f"blood build did not produce expected header {artifact.header_path}")
+    if not artifact.core_path.is_file():
+        raise CompileError(f"blood build did not produce expected artifact {artifact.core_path}")
+    if artifact.import_lib is not None and not artifact.import_lib.is_file():
+        raise CompileError(
+            f"blood build did not produce expected import library {artifact.import_lib}"
+        )
+    return artifact
 
 
 def link_python_extension(
