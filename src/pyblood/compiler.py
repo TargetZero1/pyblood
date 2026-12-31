@@ -79,10 +79,10 @@ def select_blood_emit_kind(os_name: str | None = None, machine: str | None = Non
 
 
 def extension_filename(stem: str, os_name: str | None = None) -> str:
-    """Return the platform-standard abi3 extension filename."""
-    if normalize_os(os_name) == "windows":
-        return f"{stem}.pyd"
-    return f"{stem}.abi3.so"
+    """Return the platform-standard abi3 or free-threaded extension filename."""
+    if os_name is None and sysconfig.get_config_var("Py_GIL_DISABLED") == 1:
+        return f"{stem}{sysconfig.get_config_var('EXT_SUFFIX')}"
+    return f"{stem}.pyd" if normalize_os(os_name) == "windows" else f"{stem}.abi3.so"
 
 
 def find_python_include() -> Path:

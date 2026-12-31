@@ -5,16 +5,17 @@ from __future__ import annotations
 import keyword
 from dataclasses import dataclass
 
-from pyblood.codegen_c_helpers import (
-    emit_runtime_helpers,
-    emit_scalar_build,
-    emit_scalar_parse,
-    format_class_macro,
+from pyblood.codegen_c_classes import (
+    class_claimed_fn_names,
+    discover_classes,
+    emit_class_definitions,
 )
+from pyblood.codegen_c_helpers import emit_runtime_helpers
+from pyblood.codegen_c_wrapper import emit_wrapper
+from pyblood.config import ClassConfig, ErrorMappingConfig
 from pyblood.header import (
-    ExportFunction,
+    ClassBindingSpec,
     HeaderModule,
-    ParamSpec,
     format_abi3_hex,
     required_abi3_version,
 )
@@ -27,6 +28,8 @@ class GeneratedShim:
     source: str
     abi3_version: tuple[int, int]
     exported_names: tuple[tuple[str, str], ...]  # (c_name, py_name)
+    classes: tuple[ClassBindingSpec, ...] = ()
+    error_names: tuple[str, ...] = ()
 
 
 def python_name_for_export(c_name: str, symbol_prefix: str, used: set[str]) -> str:
@@ -47,192 +50,15 @@ def python_name_for_export(c_name: str, symbol_prefix: str, used: set[str]) -> s
     return name
 
 
-def _emit_wrapper(
-    fn: ExportFunction,
-    py_name: str,
-    release_gil: bool,
-    use_buffer: bool,
-) -> list[str]:
-    in_params: list[ParamSpec] = [p for p in fn.params if p.kind != "scalar_out"]
-    out_params: list[ParamSpec] = [p for p in fn.params if p.kind == "scalar_out"]
-    has_args = len(in_params) > 0
-    wrapper_name = f"pyblood_fn_{fn.name}"
-
-    if has_args:
-        lines = [
-            f"static PyObject *{wrapper_name}(PyObject *self, PyObject *const *args, Py_ssize_t nargs) {{",
-            f"    if (nargs != {len(in_params)}) {{",
-            f'        PyErr_Format(PyExc_TypeError, "{py_name}() takes exactly {len(in_params)} argument(s) (%zd given)", nargs);',
-            "        return NULL;",
-            "    }",
-        ]
-    else:
-        lines = [
-            f"static PyObject *{wrapper_name}(PyObject *self, PyObject *Py_UNUSED(ignored)) {{",
-        ]
-
-    for idx, p in enumerate(in_params):
-        if p.kind in ("slice_ro", "slice_rw") and (use_buffer or p.kind == "slice_rw"):
-            lines.append(f"    Py_buffer buf_{idx} = {{0}};")
-            lines.append(f"    int buf_{idx}_active = 0;")
-
-    def cleanup_stmt(active_list: list[str]) -> str:
-        return "".join(f"if ({bv}_active) {{ PyBuffer_Release(&{bv}); }} " for bv in active_list)
-
-    active_bufs: list[str] = []
-    call_args: dict[str, str] = {}
-
-    for idx, p in enumerate(in_params):
-        arg_expr = f"args[{idx}]"
-        if p.kind == "scalar":
-            lines.extend(
-                emit_scalar_parse(p.c_type, arg_expr, f"arg_{idx}", cleanup_stmt(active_bufs))
-            )
-            call_args[p.name] = f"arg_{idx}"
-        elif p.kind == "cstr":
-            lines.extend(
-                [
-                    f"    const char *arg_{idx} = PyUnicode_AsUTF8AndSize({arg_expr}, NULL);",
-                    f"    if (arg_{idx} == NULL) {{ {cleanup_stmt(active_bufs)}return NULL; }}",
-                ]
-            )
-            call_args[p.name] = f"arg_{idx}"
-        elif p.kind == "slice_ro" and p.elem_type in ("uint8_t", "unsigned char"):
-            bv = f"buf_{idx}"
-            ptr_var = f"arg_{idx}_ptr"
-            len_var = f"arg_{idx}_len"
-            lines.extend(
-                [
-                    f"    const {p.elem_type} *{ptr_var} = NULL;",
-                    f"    size_t {len_var} = 0;",
-                    f"    if (PyBytes_Check({arg_expr})) {{",
-                    "        char *tmp_p = NULL;",
-                    "        Py_ssize_t tmp_n = 0;",
-                    f"        if (PyBytes_AsStringAndSize({arg_expr}, &tmp_p, &tmp_n) < 0) {{ {cleanup_stmt(active_bufs)}return NULL; }}",
-                    f"        {ptr_var} = (const {p.elem_type} *)tmp_p;",
-                    f"        {len_var} = (size_t)tmp_n;",
-                    f"    }} else if (PyUnicode_Check({arg_expr})) {{",
-                    "        Py_ssize_t tmp_n = 0;",
-                    f"        const char *tmp_p = PyUnicode_AsUTF8AndSize({arg_expr}, &tmp_n);",
-                    f"        if (tmp_p == NULL) {{ {cleanup_stmt(active_bufs)}return NULL; }}",
-                    f"        {ptr_var} = (const {p.elem_type} *)tmp_p;",
-                    f"        {len_var} = (size_t)tmp_n;",
-                    f"    }} else if (PyByteArray_Check({arg_expr})) {{",
-                    f"        {ptr_var} = (const {p.elem_type} *)PyByteArray_AsString({arg_expr});",
-                    f"        {len_var} = (size_t)PyByteArray_Size({arg_expr});",
-                ]
-            )
-            if use_buffer:
-                lines.extend(
-                    [
-                        f"    }} else if (PyObject_GetBuffer({arg_expr}, &{bv}, PyBUF_SIMPLE) == 0) {{",
-                        f"        {bv}_active = 1;",
-                        f"        if ({bv}.len > 0) {{",
-                        f"            {ptr_var} = (const {p.elem_type} *){bv}.buf;",
-                        f"            {len_var} = (size_t){bv}.len;",
-                        "        }",
-                    ]
-                )
-                active_bufs.append(bv)
-            lines.extend(
-                [
-                    "    } else {",
-                    f'        PyErr_SetString(PyExc_TypeError, "{p.name}: expected bytes, str, or bytearray");'
-                    if not use_buffer
-                    else "        /* PyObject_GetBuffer already set TypeError */",
-                    f"        {cleanup_stmt(active_bufs[:-1] if use_buffer else active_bufs)}return NULL;",
-                    "    }",
-                ]
-            )
-            call_args[p.name] = f"{len_var} == 0 ? NULL : {ptr_var}, {len_var}"
-        elif p.kind in ("slice_ro", "slice_rw"):
-            bv = f"buf_{idx}"
-            flags = "PyBUF_FORMAT | PyBUF_C_CONTIGUOUS"
-            if p.kind == "slice_rw":
-                flags += " | PyBUF_WRITABLE"
-            const_kw = "const " if p.kind == "slice_ro" else ""
-            fmt_cls = format_class_macro(p.elem_type)
-            lines.extend(
-                [
-                    f"    if (PyObject_GetBuffer({arg_expr}, &{bv}, {flags}) != 0) {{ {cleanup_stmt(active_bufs)}return NULL; }}",
-                    f"    {bv}_active = 1;",
-                ]
-            )
-            active_bufs.append(bv)
-            lines.extend(
-                [
-                    f"    if (pyblood_check_buf_format({bv}.format, {bv}.itemsize, (Py_ssize_t)sizeof({p.elem_type}), {fmt_cls}) != 0) {{ {cleanup_stmt(active_bufs)}return NULL; }}",
-                    f"    size_t arg_{idx}_len = {bv}.len > 0 ? (size_t)({bv}.len / {bv}.itemsize) : 0;",
-                    f"    {const_kw}{p.elem_type} *arg_{idx}_ptr = arg_{idx}_len == 0 ? NULL : ({const_kw}{p.elem_type} *){bv}.buf;",
-                ]
-            )
-            if p.elem_type == "bool":
-                lines.append(
-                    f"    if (pyblood_check_bool_slice(arg_{idx}_ptr, arg_{idx}_len) != 0) {{ {cleanup_stmt(active_bufs)}return NULL; }}"
-                )
-            call_args[p.name] = f"arg_{idx}_ptr, arg_{idx}_len"
-
-    for oidx, p in enumerate(out_params):
-        lines.append(f"    {p.elem_type} out_{oidx} = 0;")
-        call_args[p.name] = f"&out_{oidx}"
-
-    ordered_call_args = ", ".join(call_args[p.name] for p in fn.params)
-    is_void = fn.return_type == "void"
-    if not is_void:
-        lines.append(f"    {fn.return_type} result = 0;")
-
-    lines.append("    pyblood_ensure_thread_attached();")
-    lines.append("    int trap_code = 0;")
-    if release_gil:
-        lines.append("    Py_BEGIN_ALLOW_THREADS")
-    call_stmt = (
-        f"{fn.name}({ordered_call_args});"
-        if is_void
-        else f"result = {fn.name}({ordered_call_args});"
-    )
-    lines.append(f"    {call_stmt}")
-    lines.append("    trap_code = pyblood_read_trap_code();")
-    if release_gil:
-        lines.append("    Py_END_ALLOW_THREADS")
-
-    for bv in active_bufs:
-        lines.append(f"    if ({bv}_active) {{ PyBuffer_Release(&{bv}); {bv}_active = 0; }}")
-
-    lines.extend(
-        [
-            "    if (pyblood_raise_if_trapped(self, trap_code) != 0) {",
-            "        return NULL;",
-            "    }",
-        ]
-    )
-
-    if is_void and not out_params:
-        lines.append("    Py_RETURN_NONE;")
-    elif is_void and len(out_params) == 1:
-        lines.append(f"    return {emit_scalar_build(out_params[0].elem_type, 'out_0')};")
-    else:
-        items: list[tuple[str, str]] = []
-        if not is_void:
-            items.append((fn.return_type, "result"))
-        for oidx, p in enumerate(out_params):
-            items.append((p.elem_type, f"out_{oidx}"))
-        if len(items) == 1:
-            t, v = items[0]
-            lines.append(f"    return {emit_scalar_build(t, v)};")
-        else:
-            lines.append(f"    PyObject *tup = PyTuple_New({len(items)});")
-            lines.append("    if (tup == NULL) { return NULL; }")
-            for pos, (t, v) in enumerate(items):
-                lines.extend(
-                    [
-                        f"    PyObject *item_{pos} = {emit_scalar_build(t, v)};",
-                        f"    if (item_{pos} == NULL) {{ Py_DECREF(tup); return NULL; }}",
-                        f"    PyTuple_SetItem(tup, {pos}, item_{pos});",
-                    ]
-                )
-            lines.append("    return tup;")
-    lines.append("}")
-    return lines
+def _emit_add_object(state_field: str, py_name: str, create_expr: str) -> list[str]:
+    return [
+        f"    st->{state_field} = {create_expr};",
+        f"    if (st->{state_field} == NULL) {{ return -1; }}",
+        f"    Py_INCREF(st->{state_field});",
+        f'    if (PyModule_AddObject(module, "{py_name}", st->{state_field}) < 0) {{',
+        f"        Py_DECREF(st->{state_field}); Py_CLEAR(st->{state_field}); return -1;",
+        "    }",
+    ]
 
 
 def generate_c_shim(
@@ -243,43 +69,108 @@ def generate_c_shim(
     symbol_prefix: str = "",
     min_python: tuple[int, int] = (3, 10),
     release_gil: bool = True,
+    errors: ErrorMappingConfig | None = None,
+    classes: tuple[ClassConfig, ...] = (),
+    auto_classes: bool = True,
+    free_threaded: bool = False,
 ) -> GeneratedShim:
     """Generate a C11 Py_LIMITED_API shim from a parsed Blood header."""
     abi3_ver = required_abi3_version(header, min_python=min_python)
     use_buffer = abi3_ver >= (3, 11)
-    exc_qualname = f"{import_name or extension_stem}.BloodTrapError"
+    err_cfg = errors or ErrorMappingConfig()
+    full_import = import_name or extension_stem
 
+    msg_fn = (
+        next((f for f in header.functions if f.name == err_cfg.message_fn), None)
+        if err_cfg.message_fn
+        else None
+    )
+    excluded = frozenset({msg_fn.name}) if msg_fn is not None else frozenset()
+    bound_classes = discover_classes(
+        header=header,
+        symbol_prefix=symbol_prefix,
+        explicit_classes=classes,
+        auto_classes=auto_classes,
+        excluded_names=excluded,
+    )
+    claimed = class_claimed_fn_names(bound_classes) | excluded
+    top_functions = [fn for fn in header.supported_functions if fn.name not in claimed]
+
+    use_sink = any(fn.has_sink for fn in header.supported_functions if fn.name not in excluded)
+    use_errors = bool(err_cfg.codes) or any(
+        fn.has_err_out for fn in header.supported_functions if fn.name not in excluded
+    )
+
+    api_lines = (
+        [
+            "#ifndef Py_GIL_DISABLED",
+            f"#define Py_LIMITED_API {format_abi3_hex(abi3_ver)}",
+            "#endif",
+        ]
+        if free_threaded
+        else [f"#define Py_LIMITED_API {format_abi3_hex(abi3_ver)}"]
+    )
     lines = [
         "/* Generated by PyBlood. Do not edit. */",
         "#define PY_SSIZE_T_CLEAN",
-        f"#define Py_LIMITED_API {format_abi3_hex(abi3_ver)}",
+        *api_lines,
         "#include <Python.h>",
         "#include <limits.h>",
         "#include <stdbool.h>",
         "#include <stddef.h>",
         "#include <stdint.h>",
+        *(["#include <stdlib.h>"] if (use_sink or bound_classes) else []),
         "#include <string.h>",
         f'#include "{header_include}"',
         "",
     ]
-    lines.extend(emit_runtime_helpers(use_buffer, header))
+    lines.extend(
+        emit_runtime_helpers(
+            use_buffer,
+            header,
+            use_sink=use_sink,
+            use_errors=use_errors,
+            errors=err_cfg,
+            message_fn=msg_fn,
+            class_names=tuple(c.name for c in bound_classes),
+        )
+    )
     lines.append("")
 
-    used_names: set[str] = {"BloodTrapError"}
+    if bound_classes:
+        lines.extend(
+            emit_class_definitions(
+                classes=bound_classes,
+                import_name=full_import,
+                release_gil=release_gil,
+                use_buffer=use_buffer,
+                emit_wrapper_fn=emit_wrapper,
+            )
+        )
+
+    used_names: set[str] = {"BloodTrapError", *(c.name for c in bound_classes)}
+    error_names: list[str] = []
+    if use_errors:
+        used_names.add(err_cfg.base_name)
+        error_names.append(err_cfg.base_name)
+        for _, cls_name in err_cfg.codes:
+            used_names.add(cls_name)
+            error_names.append(cls_name)
+
     exported_names: list[tuple[str, str]] = []
     method_entries: list[str] = []
-
-    for fn in header.supported_functions:
+    for fn in top_functions:
         py_name = python_name_for_export(fn.name, symbol_prefix, used_names)
         exported_names.append((fn.name, py_name))
-        lines.extend(_emit_wrapper(fn, py_name, release_gil=release_gil, use_buffer=use_buffer))
+        lines.extend(emit_wrapper(fn, py_name, release_gil=release_gil, use_buffer=use_buffer))
         lines.append("")
-        has_args = any(p.kind != "scalar_out" for p in fn.params)
+        has_args = any(
+            p.kind not in ("scalar_out", "err_out", "sink_bytes", "sink_str") for p in fn.params
+        )
         flag = "METH_FASTCALL" if has_args else "METH_NOARGS"
         method_entries.append(
             f'    {{"{py_name}", (PyCFunction)(void (*)(void))pyblood_fn_{fn.name}, {flag}, NULL}},'
         )
-
     method_entries.append("    {NULL, NULL, 0, NULL}")
 
     lines.extend(
@@ -291,27 +182,48 @@ def generate_c_shim(
             "static int pyblood_mod_exec(PyObject *module) {",
             "    pyblood_mod_state_t *st = (pyblood_mod_state_t *)PyModule_GetState(module);",
             "    if (st == NULL) { return -1; }",
-            f'    st->trap_error = PyErr_NewException("{exc_qualname}", PyExc_RuntimeError, NULL);',
-            "    if (st->trap_error == NULL) { return -1; }",
-            "    Py_INCREF(st->trap_error);",
-            '    if (PyModule_AddObject(module, "BloodTrapError", st->trap_error) < 0) {',
-            "        Py_DECREF(st->trap_error);",
-            "        Py_CLEAR(st->trap_error);",
-            "        return -1;",
-            "    }",
+            *_emit_add_object(
+                "trap_error",
+                "BloodTrapError",
+                f'PyErr_NewException("{full_import}.BloodTrapError", PyExc_RuntimeError, NULL)',
+            ),
         ]
     )
-
+    if use_errors:
+        lines.extend(
+            _emit_add_object(
+                "error_base",
+                err_cfg.base_name,
+                f'PyErr_NewException("{full_import}.{err_cfg.base_name}", PyExc_Exception, NULL)',
+            )
+        )
+        for idx, (_, cls_name) in enumerate(err_cfg.codes):
+            lines.extend(
+                _emit_add_object(
+                    f"err_cls_{idx}",
+                    cls_name,
+                    f'PyErr_NewException("{full_import}.{cls_name}", st->error_base, NULL)',
+                )
+            )
+    for cls in bound_classes:
+        lines.extend(
+            _emit_add_object(
+                f"cls_{cls.name}",
+                cls.name,
+                f"PyType_FromModuleAndSpec(module, &pyblood_spec_{cls.name}, NULL)",
+            )
+        )
     for c in header.consts:
         if c.kind == "bool" and isinstance(c.value, bool):
             val_expr = f"PyBool_FromLong({1 if c.value else 0})"
         elif c.kind == "uint" and isinstance(c.value, int):
             val_expr = f"PyLong_FromUnsignedLongLong({c.value}ULL)"
         elif c.kind == "int" and isinstance(c.value, int):
-            if c.value == -(1 << 63):
-                val_expr = "PyLong_FromLongLong((-9223372036854775807LL - 1LL))"
-            else:
-                val_expr = f"PyLong_FromLongLong({c.value}LL)"
+            val_expr = (
+                "PyLong_FromLongLong((-9223372036854775807LL - 1LL))"
+                if c.value == -(1 << 63)
+                else f"PyLong_FromLongLong({c.value}LL)"
+            )
         else:
             continue
         lines.extend(
@@ -322,6 +234,22 @@ def generate_c_shim(
             ]
         )
 
+    state_refs = ["trap_error"]
+    if use_errors:
+        state_refs.append("error_base")
+        state_refs.extend(f"err_cls_{idx}" for idx in range(len(err_cfg.codes)))
+    state_refs.extend(f"cls_{c.name}" for c in bound_classes)
+    visits = " ".join(f"Py_VISIT(st->{r});" for r in state_refs)
+    clears = " ".join(f"Py_CLEAR(st->{r});" for r in state_refs)
+    gil_slot = (
+        [
+            "#if defined(Py_MOD_GIL) && defined(Py_MOD_GIL_NOT_USED)",
+            "    {Py_mod_gil, Py_MOD_GIL_NOT_USED},",
+            "#endif",
+        ]
+        if free_threaded
+        else []
+    )
     lines.extend(
         [
             "    return 0;",
@@ -329,18 +257,19 @@ def generate_c_shim(
             "",
             "static int pyblood_mod_traverse(PyObject *module, visitproc visit, void *arg) {",
             "    pyblood_mod_state_t *st = (pyblood_mod_state_t *)PyModule_GetState(module);",
-            "    if (st != NULL) { Py_VISIT(st->trap_error); }",
+            f"    if (st != NULL) {{ {visits} }}",
             "    return 0;",
             "}",
             "",
             "static int pyblood_mod_clear(PyObject *module) {",
             "    pyblood_mod_state_t *st = (pyblood_mod_state_t *)PyModule_GetState(module);",
-            "    if (st != NULL) { Py_CLEAR(st->trap_error); }",
+            f"    if (st != NULL) {{ {clears} }}",
             "    return 0;",
             "}",
             "",
             "static PyModuleDef_Slot pyblood_slots[] = {",
             "    {Py_mod_exec, (void *)pyblood_mod_exec},",
+            *gil_slot,
             "    {0, NULL}",
             "};",
             "",
@@ -367,4 +296,6 @@ def generate_c_shim(
         source="\n".join(lines),
         abi3_version=abi3_ver,
         exported_names=tuple(exported_names),
+        classes=bound_classes,
+        error_names=tuple(error_names),
     )

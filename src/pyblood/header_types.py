@@ -94,7 +94,9 @@ class ParamSpec:
     """High-level Python-facing parameter lowered from one or two C parameters."""
 
     name: str
-    kind: str  # "scalar" | "slice_ro" | "slice_rw" | "scalar_out" | "cstr" | "unsupported"
+    # "scalar" | "slice_ro" | "slice_rw" | "scalar_out" | "cstr"
+    # | "sink_bytes" | "sink_str" | "err_out" | "unsupported"
+    kind: str
     c_type: str
     elem_type: str = ""
     c_params: tuple[CParam, ...] = ()
@@ -124,6 +126,43 @@ class ExportFunction:
     @property
     def has_out_params(self) -> bool:
         return any(p.kind == "scalar_out" for p in self.params)
+
+    @property
+    def has_sink(self) -> bool:
+        return any(p.kind in ("sink_bytes", "sink_str") for p in self.params)
+
+    @property
+    def sink_param(self) -> ParamSpec | None:
+        return next((p for p in self.params if p.kind in ("sink_bytes", "sink_str")), None)
+
+    @property
+    def has_err_out(self) -> bool:
+        return any(p.kind == "err_out" for p in self.params)
+
+    @property
+    def err_out_param(self) -> ParamSpec | None:
+        return next((p for p in self.params if p.kind == "err_out"), None)
+
+
+@dataclass(frozen=True)
+class ClassMethodSpec:
+    """A method or staticmethod bound onto a generated PyType_Spec class."""
+
+    py_name: str
+    fn: ExportFunction
+    self_param_index: int
+    is_static: bool = False
+
+
+@dataclass(frozen=True)
+class ClassBindingSpec:
+    """A Python class binding over an opaque std.hot handle."""
+
+    name: str
+    handle_type: str
+    new_fn: ExportFunction | None
+    drop_fn: ExportFunction | None
+    methods: tuple[ClassMethodSpec, ...]
 
 
 @dataclass(frozen=True)

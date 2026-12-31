@@ -65,6 +65,14 @@ def compute_build_fingerprint(
                 "native_cpu": config.native_cpu if native_cpu is None else native_cpu,
                 "no_relr": no_relr,
                 "blood_cpu": blood_cpu or config.blood_cpu,
+                "free_threaded": config.free_threaded,
+                "auto_classes": config.auto_classes,
+                "errors": [
+                    config.errors.base_name,
+                    config.errors.message_fn,
+                    list(config.errors.codes),
+                ],
+                "classes": [[c.name, c.prefix, c.handle_type] for c in config.classes],
                 "cflags": list(config.extra_cflags),
                 "ldflags": list(config.extra_ldflags),
             },
@@ -209,11 +217,21 @@ def build_extension(
         symbol_prefix=config.symbol_prefix,
         min_python=config.min_python,
         release_gil=config.release_gil,
+        errors=config.errors,
+        classes=config.classes,
+        auto_classes=config.auto_classes,
+        free_threaded=config.free_threaded,
     )
     shim_c = work_dir / f"{config.extension_stem}_py.c"
     shim_c.write_text(shim.source, encoding="utf-8")
 
-    stub_text = generate_pyi_stub(header, symbol_prefix=config.symbol_prefix)
+    stub_text = generate_pyi_stub(
+        header,
+        symbol_prefix=config.symbol_prefix,
+        errors=config.errors,
+        classes=config.classes,
+        auto_classes=config.auto_classes,
+    )
     stub_pyi = output_dir / f"{config.extension_stem}.pyi"
     output_dir.mkdir(parents=True, exist_ok=True)
     stub_pyi.write_text(stub_text, encoding="utf-8")

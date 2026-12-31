@@ -20,10 +20,11 @@ PyBlood ships in focused vertical slices from a working PEP 517/660 `abi3` bridg
 - [x] End-to-end `blood` CLI -> native DLL + `.pyd` -> `.whl` -> `audit_wheel` -> `import` integration test (real `blood` binary verification still pending `blood` + `clang` install on host).
 
 ## Cycle 3 (`v0.3.0`)
-- [ ] Sink-callback single-pass `str`/`bytes` returns.
-- [ ] `fails` error-channel mapping into typed Python exception subclasses.
-- [ ] `std.hot.try_box_new_shared` Python class (`PyType_Spec` + `tp_dealloc`) codegen.
-- [ ] Free-threaded Python (`3.13t`/`3.14t` `Py_MOD_GIL_NOT_USED`) opt-in support.
+- [x] Sink-callback single-pass `str`/`bytes` returns (named or unnamed callbacks, `const uint8_t *` and `const char *`).
+- [x] `fails` error-channel mapping into typed Python exception subclasses via `[tool.pyblood.errors]`.
+- [x] `std.hot.try_box_new_shared` Python class (`PyType_Spec` + `tp_dealloc`) codegen with auto-discovery, explicit overrides, context manager, and `.close()`.
+- [x] Free-threaded Python (`3.13t`/`3.14t` `Py_MOD_GIL_NOT_USED`) opt-in support and `cp31Xt-cp31Xt` wheel tags.
+- [x] Upstream Blood `v0.0.29` header compatibility (`BLOOD_ALIGNAS` / `BLOOD_ALIGN` / function-like macros).
 
 ## Cycle 4 (`v0.4.0`)
 - [ ] Optional Blood helper package (`@derive(pyblood.Export)` matching `tools/blood-swift`).

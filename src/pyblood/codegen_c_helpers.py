@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from pyblood.header import HeaderModule
+from pyblood.config import ErrorMappingConfig
+from pyblood.header import ExportFunction, HeaderModule
 
 SIGNED_LIMITS: dict[str, tuple[str, str]] = {
     "int8_t": ("INT8_MIN", "INT8_MAX"),
@@ -106,11 +107,28 @@ def emit_scalar_build(c_type: str, expr: str) -> str:
     return f"PyLong_FromLongLong((long long)({expr}))"
 
 
-def emit_runtime_helpers(use_buffer: bool, header: HeaderModule) -> list[str]:
-    """Emit TLS thread attach, trap firewall translation, and optional Py_buffer checks."""
+def emit_runtime_helpers(
+    use_buffer: bool,
+    header: HeaderModule,
+    use_sink: bool = False,
+    use_errors: bool = False,
+    errors: ErrorMappingConfig | None = None,
+    message_fn: ExportFunction | None = None,
+    class_names: tuple[str, ...] = (),
+) -> list[str]:
+    """Emit TLS thread attach, trap firewall, optional sink, error, and Py_buffer helpers."""
     enter_hook = header.hook_name("thread_enter")
     code_hook = header.hook_name("last_trap_code")
     msg_hook = header.hook_name("last_trap_msg")
+    err_cfg = errors or ErrorMappingConfig()
+
+    state_fields = ["    PyObject *trap_error;"]
+    if use_errors:
+        state_fields.append("    PyObject *error_base;")
+        for idx, _ in enumerate(err_cfg.codes):
+            state_fields.append(f"    PyObject *err_cls_{idx};")
+    for cls_name in class_names:
+        state_fields.append(f"    PyObject *cls_{cls_name};")
 
     lines = [
         "#if defined(_MSC_VER)",
@@ -120,7 +138,7 @@ def emit_runtime_helpers(use_buffer: bool, header: HeaderModule) -> list[str]:
         "#endif",
         "",
         "typedef struct {",
-        "    PyObject *trap_error;",
+        *state_fields,
         "} pyblood_mod_state_t;",
         "",
         "static PYBLOOD_TLS int pyblood_tls_attached = 0;",
@@ -167,6 +185,111 @@ def emit_runtime_helpers(use_buffer: bool, header: HeaderModule) -> list[str]:
         )
     else:
         lines.extend(["", "static int pyblood_read_trap_code(void) { return 0; }"])
+
+    if use_sink:
+        lines.extend(
+            [
+                "",
+                "typedef struct {",
+                "    uint8_t *data;",
+                "    size_t len;",
+                "    size_t cap;",
+                "    int oom;",
+                "} pyblood_sink_buf_t;",
+                "",
+                "static void pyblood_sink_write(const uint8_t *ptr, size_t len, void *ctx) {",
+                "    pyblood_sink_buf_t *buf = (pyblood_sink_buf_t *)ctx;",
+                "    if (buf == NULL || buf->oom || len == 0 || ptr == NULL) {",
+                "        return;",
+                "    }",
+                "    if (len > SIZE_MAX - buf->len) {",
+                "        buf->oom = 1;",
+                "        return;",
+                "    }",
+                "    size_t need = buf->len + len;",
+                "    if (need > buf->cap) {",
+                "        size_t new_cap = buf->cap > 0 ? buf->cap : 64;",
+                "        while (new_cap < need) {",
+                "            if (new_cap > SIZE_MAX / 2) { new_cap = need; break; }",
+                "            new_cap *= 2;",
+                "        }",
+                "        uint8_t *next = (uint8_t *)realloc(buf->data, new_cap);",
+                "        if (next == NULL) {",
+                "            buf->oom = 1;",
+                "            return;",
+                "        }",
+                "        buf->data = next;",
+                "        buf->cap = new_cap;",
+                "    }",
+                "    memcpy(buf->data + buf->len, ptr, len);",
+                "    buf->len = need;",
+                "}",
+                "",
+                "static void pyblood_sink_write_char(const char *ptr, size_t len, void *ctx) {",
+                "    pyblood_sink_write((const uint8_t *)ptr, len, ctx);",
+                "}",
+                "",
+                "static PyObject *pyblood_sink_finish(pyblood_sink_buf_t *buf, int is_str) {",
+                "    PyObject *out = NULL;",
+                "    if (buf->oom) {",
+                "        PyErr_NoMemory();",
+                "    } else if (buf->len > (size_t)PY_SSIZE_T_MAX) {",
+                '        PyErr_SetString(PyExc_OverflowError, "sink output exceeds PY_SSIZE_T_MAX");',
+                "    } else {",
+                '        const char *src = buf->data != NULL ? (const char *)buf->data : "";',
+                "        out = is_str ? PyUnicode_FromStringAndSize(src, (Py_ssize_t)buf->len)",
+                "                     : PyBytes_FromStringAndSize(src, (Py_ssize_t)buf->len);",
+                "    }",
+                "    free(buf->data);",
+                "    buf->data = NULL;",
+                "    buf->len = 0;",
+                "    buf->cap = 0;",
+                "    return out;",
+                "}",
+            ]
+        )
+
+    if use_errors:
+        lines.extend(
+            [
+                "",
+                "static int pyblood_raise_blood_error(PyObject *module, int32_t code) {",
+                "    pyblood_mod_state_t *st = (pyblood_mod_state_t *)PyModule_GetState(module);",
+                "    PyObject *exc = (st != NULL && st->error_base != NULL) ? st->error_base : PyExc_RuntimeError;",
+                "    if (st != NULL) {",
+                "        switch (code) {",
+            ]
+        )
+        for idx, (code_val, _) in enumerate(err_cfg.codes):
+            lines.append(
+                f"        case {code_val}: if (st->err_cls_{idx} != NULL) {{ exc = st->err_cls_{idx}; }} break;"
+            )
+        lines.extend(
+            [
+                "        default: break;",
+                "        }",
+                "    }",
+            ]
+        )
+        if message_fn is not None:
+            if len(message_fn.raw_params) == 0:
+                lines.append(f"    const char *msg = {message_fn.name}();")
+            else:
+                lines.append(
+                    f"    const char *msg = {message_fn.name}(({message_fn.raw_params[0].c_type})code);"
+                )
+            lines.extend(
+                [
+                    "    if (msg != NULL && msg[0] != '\\0') {",
+                    '        PyErr_Format(exc, "%s (code %d)", msg, (int)code);',
+                    "    } else {",
+                    '        PyErr_Format(exc, "[blood error %d]", (int)code);',
+                    "    }",
+                ]
+            )
+        else:
+            lines.append('    PyErr_Format(exc, "[blood error %d]", (int)code);')
+        lines.extend(["    return -1;", "}"])
 
     if use_buffer:
         lines.extend(

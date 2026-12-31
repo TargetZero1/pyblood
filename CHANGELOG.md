@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Added
+- Sink-callback single-pass `str` and `bytes` return lowering (`void (*cb)(const uint8_t *, size_t, void *)` and `const char *` variants, named or unnamed callback parameters) using pure-C GIL-free `realloc`/`memcpy` accumulation and `PyUnicode_FromStringAndSize` / `PyBytes_FromStringAndSize`.
+- `fails` / `err_out` error-channel mapping via `[tool.pyblood.errors]` (`base-name`, `message-fn`, and `codes`) creating typed Python exception subclasses of `BloodError` (or custom base) and hiding `message-fn` from top-level module exports.
+- `std.hot` handle class codegen (`PyType_Spec` + `PyType_Slot` + `tp_dealloc`) with automatic discovery of `<stem>_new` / `<stem>_drop` pairs plus explicit `[tool.pyblood.classes.<Name>]` overrides, context manager (`__enter__`/`__exit__`), idempotent `.close()`, use-after-close `ValueError`, and `@classmethod` static helpers.
+- Opt-in free-threaded Python (`3.13t`/`3.14t`) support via `free-threaded = true` (guarding `#define Py_LIMITED_API` with `#ifndef Py_GIL_DISABLED`, emitting `Py_MOD_GIL_NOT_USED` slot, and supporting `cp31Xt-cp31Xt` wheel tags / `EXT_SUFFIX`).
+- Blood `v0.0.29` header compatibility (`8a58727` / `#13289`): skips function-like `#define` macros and `BLOOD_ALIGNAS`/`BLOOD_ALIGN` guards, and strips `BLOOD_ALIGN(N)`/`BLOOD_ALIGNAS(N)`/`_Alignas(N)` in struct headers and fields.
+- `tests/test_v030_features.py` covering `BLOOD_ALIGNAS`, free-threaded codegen/tags, sink edge cases, TOML error/class parsing, `.pyi` `ast.parse()`, and a live native MSVC `/W4` DLL + `.pyd` E2E test exercising `str`/`bytes` sinks, `NotFoundError`/`InvalidInputError`, and `Counter` handle lifecycle.
+
+### Changed
+- Modularized header parameter lowering into `header_params.py`, handle class codegen into `codegen_c_classes.py`, and C11 wrapper emission into `codegen_c_wrapper.py` (all source modules under 500 lines).
+- Updated `.pyi` stub generator to emit `BloodError` subclasses, `str`/`bytes` sink returns, and bound handle classes with `@classmethod` helpers.
+- `format_wheel_file` generator default bumped to `pyblood 0.3.0`.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

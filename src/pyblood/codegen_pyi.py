@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pyblood.codegen_c import python_name_for_export
+from pyblood.codegen_c_classes import class_claimed_fn_names, discover_classes
+from pyblood.config import ClassConfig, ErrorMappingConfig
 from pyblood.header import ExportFunction, HeaderModule, ParamSpec
 
 
@@ -29,11 +31,12 @@ def _param_py_type(param: ParamSpec) -> str:
 
 
 def _return_py_type(fn: ExportFunction) -> str:
-    out_params = [p for p in fn.params if p.kind == "scalar_out"]
     items: list[str] = []
     if fn.return_type != "void":
         items.append(_scalar_py_type(fn.return_type))
-    for out in out_params:
+    if fn.sink_param is not None:
+        items.append("str" if fn.sink_param.kind == "sink_str" else "bytes")
+    for out in (p for p in fn.params if p.kind == "scalar_out"):
         items.append(_scalar_py_type(out.elem_type))
     if not items:
         return "None"
@@ -42,12 +45,48 @@ def _return_py_type(fn: ExportFunction) -> str:
     return f"tuple[{', '.join(items)}]"
 
 
-def generate_pyi_stub(header: HeaderModule, symbol_prefix: str = "") -> str:
+def _format_params(fn: ExportFunction, self_param_index: int = -1) -> str:
+    parts: list[str] = []
+    for idx, p in enumerate(fn.params):
+        if idx == self_param_index or p.kind in ("scalar_out", "err_out", "sink_bytes", "sink_str"):
+            continue
+        parts.append(f"{p.name}: {_param_py_type(p)}")
+    return ", ".join(parts)
+
+
+def generate_pyi_stub(
+    header: HeaderModule,
+    symbol_prefix: str = "",
+    errors: ErrorMappingConfig | None = None,
+    classes: tuple[ClassConfig, ...] = (),
+    auto_classes: bool = True,
+) -> str:
     """Generate a PEP 484 `.pyi` stub from a parsed Blood header."""
+    err_cfg = errors or ErrorMappingConfig()
+    msg_fn_name = err_cfg.message_fn
+    excluded = (
+        frozenset({msg_fn_name})
+        if msg_fn_name and any(f.name == msg_fn_name for f in header.functions)
+        else frozenset()
+    )
+    bound_classes = discover_classes(
+        header=header,
+        symbol_prefix=symbol_prefix,
+        explicit_classes=classes,
+        auto_classes=auto_classes,
+        excluded_names=excluded,
+    )
+    claimed = class_claimed_fn_names(bound_classes) | excluded
+    top_functions = [fn for fn in header.supported_functions if fn.name not in claimed]
+    use_errors = bool(err_cfg.codes) or any(
+        fn.has_err_out for fn in header.supported_functions if fn.name not in excluded
+    )
+
     needs_any = any(
         (p.kind == "slice_rw")
         or (p.kind == "slice_ro" and p.elem_type not in ("uint8_t", "unsigned char"))
         for fn in header.supported_functions
+        if fn.name not in excluded
         for p in fn.params
     )
 
@@ -59,6 +98,13 @@ def generate_pyi_stub(header: HeaderModule, symbol_prefix: str = "") -> str:
         lines.append("")
 
     lines.append("class BloodTrapError(RuntimeError): ...")
+    used_names: set[str] = {"BloodTrapError"}
+    if use_errors:
+        lines.append(f"class {err_cfg.base_name}(Exception): ...")
+        used_names.add(err_cfg.base_name)
+        for _, cls_name in err_cfg.codes:
+            lines.append(f"class {cls_name}({err_cfg.base_name}): ...")
+            used_names.add(cls_name)
     lines.append("")
 
     for const in header.consts:
@@ -69,13 +115,31 @@ def generate_pyi_stub(header: HeaderModule, symbol_prefix: str = "") -> str:
     if header.consts:
         lines.append("")
 
-    used_names: set[str] = {"BloodTrapError"}
-    for fn in header.supported_functions:
+    for cls in bound_classes:
+        used_names.add(cls.name)
+        lines.append(f"class {cls.name}:")
+        if cls.new_fn is not None:
+            init_params = _format_params(cls.new_fn)
+            sig = f"self, {init_params}" if init_params else "self"
+            lines.append(f"    def __init__({sig}) -> None: ...")
+        lines.append("    def close(self) -> None: ...")
+        lines.append(f"    def __enter__(self) -> {cls.name}: ...")
+        lines.append("    def __exit__(self, *args: object) -> bool: ...")
+        for meth in cls.methods:
+            if meth.is_static:
+                params = _format_params(meth.fn)
+                sig = f"cls, {params}" if params else "cls"
+                lines.append("    @classmethod")
+                lines.append(f"    def {meth.py_name}({sig}) -> {_return_py_type(meth.fn)}: ...")
+            else:
+                params = _format_params(meth.fn, self_param_index=meth.self_param_index)
+                sig = f"self, {params}" if params else "self"
+                lines.append(f"    def {meth.py_name}({sig}) -> {_return_py_type(meth.fn)}: ...")
+        lines.append("")
+
+    for fn in top_functions:
         py_name = python_name_for_export(fn.name, symbol_prefix, used_names)
-        in_params = [p for p in fn.params if p.kind != "scalar_out"]
-        sig_parts = [f"{p.name}: {_param_py_type(p)}" for p in in_params]
-        ret = _return_py_type(fn)
-        lines.append(f"def {py_name}({', '.join(sig_parts)}) -> {ret}: ...")
+        lines.append(f"def {py_name}({_format_params(fn)}) -> {_return_py_type(fn)}: ...")
 
     lines.append("")
     return "\n".join(lines)

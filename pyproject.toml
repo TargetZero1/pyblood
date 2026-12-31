@@ -5,7 +5,7 @@ build-backend = "pyblood._self_build"
 
 [project]
 name = "pyblood"
-version = "0.2.0"
+version = "0.3.0"
 description = "Compile Blood functions into native Python abi3 wheels"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -45,10 +45,14 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/pyblood/codegen_c.py" = ["E501"]
+"src/pyblood/codegen_c_classes.py" = ["E501"]
 "src/pyblood/codegen_c_helpers.py" = ["E501"]
+"src/pyblood/codegen_c_wrapper.py" = ["E501"]
 "src/pyblood/header.py" = ["E501"]
+"src/pyblood/header_params.py" = ["E501"]
 "src/pyblood/audit.py" = ["E501"]
 "src/pyblood/compiler.py" = ["E501"]
 "tests/test_header.py" = ["E501"]
 "tests/test_live_abi3_ext.py" = ["E501"]
 "tests/test_v020_features.py" = ["E501"]
+"tests/test_v030_features.py" = ["E501"]

@@ -24,6 +24,24 @@ class ConfigError(ValueError):
 
 
 @dataclass(frozen=True)
+class ErrorMappingConfig:
+    """Configuration for mapping Blood fails/err_out codes to Python exceptions."""
+
+    base_name: str = "BloodError"
+    message_fn: str | None = None
+    codes: tuple[tuple[int, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class ClassConfig:
+    """Explicit handle-class binding configuration for std.hot-backed objects."""
+
+    name: str
+    prefix: str
+    handle_type: str = "uint64_t"
+
+
+@dataclass(frozen=True)
 class PyBloodConfig:
     """Normalized configuration loaded from pyproject.toml."""
 
@@ -46,6 +64,10 @@ class PyBloodConfig:
     release_gil: bool
     native_cpu: bool
     blood_cpu: str | None = None
+    free_threaded: bool = False
+    auto_classes: bool = True
+    errors: ErrorMappingConfig = field(default_factory=ErrorMappingConfig)
+    classes: tuple[ClassConfig, ...] = field(default_factory=tuple)
     extra_cflags: tuple[str, ...] = field(default_factory=tuple)
     extra_ldflags: tuple[str, ...] = field(default_factory=tuple)
 
@@ -114,6 +136,55 @@ def _as_str_tuple(raw: Any, field_name: str) -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         raise ConfigError(f"{field_name} must be a list of strings")
     return tuple(raw)
+
+
+def _parse_errors_config(raw: Any) -> ErrorMappingConfig:
+    if raw is None:
+        return ErrorMappingConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError("[tool.pyblood.errors] must be a table")
+    base_name = _validate_module_ident(
+        str(raw.get("base-name") or "BloodError"),
+        "tool.pyblood.errors.base-name",
+    )
+    msg_raw = raw.get("message-fn")
+    message_fn = str(msg_raw).strip() if isinstance(msg_raw, str) and msg_raw.strip() else None
+    codes_raw = raw.get("codes")
+    codes: list[tuple[int, str]] = []
+    if codes_raw is not None:
+        if not isinstance(codes_raw, dict):
+            raise ConfigError("[tool.pyblood.errors.codes] must be a table")
+        for key, val in codes_raw.items():
+            try:
+                code_int = int(str(key), 0)
+            except ValueError as exc:
+                raise ConfigError(
+                    f"tool.pyblood.errors.codes key {key!r} must be an integer"
+                ) from exc
+            if not isinstance(val, str) or not val.strip():
+                raise ConfigError(f"tool.pyblood.errors.codes[{key!r}] must be a class name string")
+            cls_name = _validate_module_ident(val.strip(), f"tool.pyblood.errors.codes[{key!r}]")
+            codes.append((code_int, cls_name))
+        codes.sort(key=lambda item: item[0])
+    return ErrorMappingConfig(base_name=base_name, message_fn=message_fn, codes=tuple(codes))
+
+
+def _parse_classes_config(raw: Any) -> tuple[ClassConfig, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict):
+        raise ConfigError("[tool.pyblood.classes] must be a table")
+    out: list[ClassConfig] = []
+    for cls_name, entry in sorted(raw.items()):
+        _validate_module_ident(str(cls_name), f"tool.pyblood.classes.{cls_name}")
+        if not isinstance(entry, dict):
+            raise ConfigError(f"[tool.pyblood.classes.{cls_name}] must be a table")
+        prefix = entry.get("prefix")
+        if not isinstance(prefix, str) or not prefix.strip():
+            raise ConfigError(f"tool.pyblood.classes.{cls_name}.prefix is required")
+        handle_type = str(entry.get("handle-type") or "uint64_t").strip()
+        out.append(ClassConfig(name=str(cls_name), prefix=prefix.strip(), handle_type=handle_type))
+    return tuple(out)
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
@@ -226,6 +297,10 @@ def load_config(project_dir: Path | str | None = None) -> PyBloodConfig:
     )
     extra_cflags = _as_str_tuple(pyblood_tbl.get("cflags"), "tool.pyblood.cflags")
     extra_ldflags = _as_str_tuple(pyblood_tbl.get("ldflags"), "tool.pyblood.ldflags")
+    free_threaded = bool(pyblood_tbl.get("free-threaded", False))
+    auto_classes = bool(pyblood_tbl.get("auto-classes", True))
+    errors = _parse_errors_config(pyblood_tbl.get("errors"))
+    classes = _parse_classes_config(pyblood_tbl.get("classes"))
 
     return PyBloodConfig(
         project_dir=root,
@@ -247,6 +322,10 @@ def load_config(project_dir: Path | str | None = None) -> PyBloodConfig:
         release_gil=release_gil,
         native_cpu=native_cpu,
         blood_cpu=blood_cpu,
+        free_threaded=free_threaded,
+        auto_classes=auto_classes,
+        errors=errors,
+        classes=classes,
         extra_cflags=extra_cflags,
         extra_ldflags=extra_ldflags,
     )

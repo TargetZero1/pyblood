@@ -9,6 +9,7 @@ import os
 import platform
 import struct
 import sys
+import sysconfig
 import tarfile
 import zipfile
 from pathlib import Path
@@ -137,15 +138,22 @@ def compute_wheel_tag(
     machine: str | None = None,
     macho_path: Path | None = None,
     manylinux_version: str = "2_28",
+    free_threaded_abi: str | None = None,
 ) -> str:
-    """Compute a PEP 425 abi3 wheel tag (e.g. cp311-abi3-win_amd64)."""
-    major, minor = abi3_version
+    """Compute a PEP 425 abi3 or free-threaded wheel tag."""
     plat = _platform_tag(
         platform_name=platform_name,
         machine=machine,
         macho_path=macho_path,
         manylinux_version=manylinux_version,
     )
+    if free_threaded_abi:
+        py_tag = free_threaded_abi.rstrip("t")
+        return f"{py_tag}-{free_threaded_abi}-{plat}"
+    if sysconfig.get_config_var("Py_GIL_DISABLED") == 1:
+        maj, min_v = sys.version_info[0], sys.version_info[1]
+        return f"cp{maj}{min_v}-cp{maj}{min_v}t-{plat}"
+    major, minor = abi3_version
     return f"cp{major}{minor}-abi3-{plat}"
 
 
@@ -194,7 +202,7 @@ def format_metadata(
     return "\n".join(lines)
 
 
-def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.2.0") -> str:
+def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.3.0") -> str:
     """Render dist-info/WHEEL content."""
     pure = "true" if root_is_purelib else "false"
     return "\n".join(
