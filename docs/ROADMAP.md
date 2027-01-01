@@ -34,4 +34,6 @@ PyBlood ships in focused vertical slices from a working PEP 517/660 `abi3` bridg
 - [x] `docs/LAUNCH.md` drafts.
 
 ## Milestone (`v1.0.0`)
-- [ ] Hardened release across Windows, Linux, and macOS plus PyPI publish checklist.
+- [x] Hardened `1.0.0` release with `pyblood --version`, isolated wheel metadata/import verification (`tests/test_v100_release.py`), `SECURITY.md` trap-mode documentation (`d11d000`, `87de5da`), and `Development Status :: 4 - Beta`.
+- [x] PyPI publish checklist and `1.x` compatibility contract (`docs/PYPI.md`).
+- [ ] Run end-to-end verification against a released `blood` binary installed via BloodUp and execute TestPyPI/PyPI upload when ready.

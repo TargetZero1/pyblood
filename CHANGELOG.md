@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-01
+
+### Added
+- `pyblood --version` flag reporting `pyblood 1.0.0`.
+- `docs/PYPI.md` publish checklist and `1.x` compatibility contract covering pre-flight checks, `twine check`, TestPyPI dry run, PyPI upload, Trusted Publishing (OIDC) notes, post-publish smoke checks, and yank/rollback policy.
+- `tests/test_v100_release.py` verifying `--version`, full self-built wheel metadata (`METADATA`, `WHEEL`, `RECORD` SHA-256 digests, `LICENSE`, `entry_points.txt`), clean isolated import, and `docs/PYPI.md` hygiene.
+
+### Changed
+- Documented upstream Blood `v0.0.30` post-release security/ABI commits in `SECURITY.md` and `README.md`: `d11d000` (`--trap abort` for native libraries; PyBlood intentionally stays on the unwinding `_setjmp` firewall by default), `87de5da` (incoming `bool > 1` traps across all ABIs), `d1eb8ed` (`abi.c` header refactor), and `590cf63` (ELF base libs after package libs).
+- Upgraded `pyproject.toml` classifier to `Development Status :: 4 - Beta` and bumped package and wheel generator metadata to `1.0.0`.
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

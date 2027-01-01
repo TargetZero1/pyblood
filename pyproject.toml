@@ -5,7 +5,7 @@ build-backend = "pyblood._self_build"
 
 [project]
 name = "pyblood"
-version = "0.4.0"
+version = "1.0.0"
 description = "Compile Blood functions into native Python abi3 wheels"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ license = { text = "MIT" }
 authors = [{ name = "TargetZero1" }]
 keywords = ["blood", "python", "ffi", "abi3", "pep517", "wheel", "c-extension"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",

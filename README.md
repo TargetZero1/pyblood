@@ -34,7 +34,7 @@
 > [!NOTE]
 > **Official releases only.** Official PyBlood artifacts are published only at [github.com/TargetZero1/pyblood/releases/latest](https://github.com/TargetZero1/pyblood/releases/latest) with `SHA256SUMS.txt`.
 >
-> Upstream [anomalyco/blood](https://github.com/anomalyco/blood) (`v0.0.30`, tracked through commit `de0d384`) is pre-alpha with no backward compatibility before `1.0`. PyBlood stays decoupled behind Blood's compiler-verified `--emit-header` C ABI boundary so upstream syntax churn does not break your Python packaging pipeline. Blood `v0.0.29` guarded `BLOOD_ALIGNAS`/`BLOOD_ALIGN` header macros (`#13289`), native image pinning (`#13310`), and `v0.0.30` non-Windows AArch64 Clang 18+ / Apple Clang 17+ checks are already handled.
+> Upstream [anomalyco/blood](https://github.com/anomalyco/blood) (`v0.0.30`, tracked through commit `d11d000`) is pre-alpha with no backward compatibility before `1.0`. PyBlood stays decoupled behind Blood's compiler-verified `--emit-header` C ABI boundary so upstream syntax churn does not break your Python packaging pipeline. Blood `v0.0.29` guarded `BLOOD_ALIGNAS`/`BLOOD_ALIGN` header macros (`#13289`), native image pinning (`#13310`), `v0.0.30` non-Windows AArch64 Clang 18+ / Apple Clang 17+ checks, `87de5da` incoming `bool > 1` trapping, and `d11d000` trap-mode notes are already reflected.
 
 <details>
 <summary><b>Table of contents</b></summary>
@@ -151,7 +151,7 @@ except fastmath.BloodTrapError as exc:
 
 ```sh
 # 1. Install PyBlood from the latest release wheel (or see Install below)
-pip install https://github.com/TargetZero1/pyblood/releases/download/v0.4.0/pyblood-0.4.0-py3-none-any.whl
+pip install https://github.com/TargetZero1/pyblood/releases/download/v1.0.0/pyblood-1.0.0-py3-none-any.whl
 
 # 2. Install Blood with BloodUp and check your environment
 bloodup install latest
@@ -168,21 +168,21 @@ pyblood build --wheel --sdist
 
 Requires Python 3.10+ (`tomli` is installed automatically on Python 3.10; Python 3.11+ uses stdlib `tomllib` with zero runtime dependencies).
 
-### Direct downloads (`v0.4.0`)
+### Direct downloads (`v1.0.0`)
 
 Download from the [latest GitHub release](https://github.com/TargetZero1/pyblood/releases/latest). Every release includes `SHA256SUMS.txt`.
 
 | Artifact | File | Size |
 | :--- | :--- | :---: |
-| Universal wheel | `pyblood-0.4.0-py3-none-any.whl` | 62.2 KB |
-| Source distribution | `pyblood-0.4.0.tar.gz` | 341.1 KB |
+| Universal wheel | `pyblood-1.0.0-py3-none-any.whl` | 62.4 KB |
+| Source distribution | `pyblood-1.0.0.tar.gz` | 344.1 KB |
 | Checksums | `SHA256SUMS.txt` | 184 B |
 
 Verify integrity after downloading:
 
 ```powershell
 # Windows (PowerShell)
-Get-FileHash .\pyblood-0.4.0-py3-none-any.whl -Algorithm SHA256
+Get-FileHash .\pyblood-1.0.0-py3-none-any.whl -Algorithm SHA256
 ```
 
 ```sh
@@ -190,7 +190,7 @@ Get-FileHash .\pyblood-0.4.0-py3-none-any.whl -Algorithm SHA256
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-PyPI publication is planned for `v1.0.0` (see [docs/ROADMAP.md](docs/ROADMAP.md)).
+PyPI upload follows the checklist in [docs/PYPI.md](docs/PYPI.md).
 
 ## How it works
 
@@ -325,23 +325,23 @@ handle-type = "uint64_t"
 
 Full details live in [`SECURITY.md`](SECURITY.md).
 
-- **Input validation at the C boundary:** generated shims validate argument counts, signed/unsigned integer bounds (raising `OverflowError`), `Py_buffer` itemsize/format classes (raising `TypeError`), and `[bool]`/`mut [bool]` byte values (`0` or `1` only, raising `ValueError` to match Blood `a524c11`).
+- **Input validation at the C boundary:** generated shims validate argument counts, signed/unsigned integer bounds (raising `OverflowError`), `Py_buffer` itemsize/format classes (raising `TypeError`), and `[bool]`/`mut [bool]` byte values (`0` or `1` only, raising `ValueError` to match Blood `a524c11` and `87de5da`).
+- **Trap firewall kept on by default:** Blood `d11d000` allows `--trap abort` on native libraries (which removes `_setjmp` and executes `@llvm.trap()` / `SIGILL` on trap). PyBlood keeps Blood's unwinding trap firewall enabled by default so traps become `BloodTrapError` instead of killing the Python interpreter.
 - **Memory and GIL safety:** empty buffers always pass `NULL, 0` into Blood, every acquired `Py_buffer` is released on all exit paths, and traps are captured on the same thread before returning Python control.
 - **Multi-extension isolation:** `rt-prefix` values are validated against Blood's exact `rt_prefix_ok` rules (ASCII letter start, 1 to 32 chars, no trailing `_`) so multiple PyBlood extensions can be imported into one interpreter without colliding on `blood_*` symbols.
 - **Clean release artifacts:** builds apply `/d1trimfile` (MSVC) and `-fmacro-prefix-map` (Clang/GCC), and `scripts/build-release.ps1` runs an automated privacy scan verifying zero local path leaks in every wheel and sdist alongside `SHA256SUMS.txt`.
 
 ## Current limitations
 
-- **Released `blood` binary test pending:** `v0.2.0` through `v0.4.0` verify the full `blood` CLI -> native DLL + import `.lib` -> `.pyd` -> `.whl` -> `pyblood audit` -> `os.add_dll_directory` import -> incremental `develop` loop end-to-end using a fake `blood` compiler shim (including sink callbacks, error subclasses, and `PyType_Spec` handle classes). Running against a released `blood` binary requires installing `blood` + `clang` via BloodUp on the host.
+- **Released `blood` binary test pending:** `v0.2.0` through `v1.0.0` verify the full `blood` CLI -> native DLL + import `.lib` -> `.pyd` -> `.whl` -> `pyblood audit` -> `os.add_dll_directory` import -> incremental `develop` loop end-to-end using a fake `blood` compiler shim (including sink callbacks, error subclasses, and `PyType_Spec` handle classes). Running against a released `blood` binary requires installing `blood` + `clang` via BloodUp on the host.
 - **No compiler proc-macro `@derive` yet:** Blood `v0.0.30` does not expose user-defined proc-macro `@derive` attributes to external packages, so [`packages/blood-py/`](packages/blood-py/README.md) provides `ERR_*` constants and documented wire conventions while PyBlood derives bindings straight from `--emit-header`.
 - **Windows and macOS-x64 DLL layout:** Blood does not yet support `--emit staticlib` on `windows-x64`, `windows-arm64`, or `macos-x64`, so PyBlood bundles `<mod>_blood.dll` / `.dylib` beside the extension and loads it via `os.add_dll_directory` on Windows.
-- **PyPI publish pending (`v1.0.0`):** releases currently install directly from GitHub Releases with `SHA256SUMS.txt`.
+- **PyPI upload pending maintainer run:** `v1.0.0` ships the full PyPI checklist in [docs/PYPI.md](docs/PYPI.md); install directly from GitHub Releases with `SHA256SUMS.txt` until uploaded.
 
 ## Roadmap and community
 
-- **Shipped:** `v0.1.0` (header parser, `abi3` C11 codegen, `.pyi` stubs, PEP 517/660 backend, compiler driver, wheel/sdist builders, CLI, `examples/fastmath`, unit + live `abi3` tests), `v0.2.0` (`pyblood audit`, automatic wheel auditing, `BLOOD_NO_RELR`/`BLOOD_CPU`/`--no-relr`/`--blood-cpu` controls, BloodUp toolchain fallback, fat Mach-O reader, incremental `develop` cache, `[bool]` slice validation, E2E DLL -> `.pyd` -> `.whl` -> import test), `v0.3.0` (sink-callback `str`/`bytes` returns, `fails` error-channel exception mapping, `std.hot` `PyType_Spec` classes, opt-in free-threaded `Py_MOD_GIL_NOT_USED`, Blood `v0.0.29` `BLOOD_ALIGNAS` header compatibility), `v0.4.0` (`packages/blood-py` helper package, `docs/bench.py` + `docs/bench_results.json`, `cibuildwheel` + `TargetZero1/bloodup@v1` template, `pyblood ci-template` / `init --with-ci`, Blood `v0.0.30` AArch64 Clang floor check, `docs/LAUNCH.md`).
-- **Next:** `v1.0.0` (hardened release across Windows/Linux/macOS + PyPI publish checklist).
-- **Links:** [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/TargetZero1/pyblood/issues/new/choose) · [BloodUp](https://github.com/TargetZero1/bloodup)
+- **Shipped:** `v0.1.0` (header parser, `abi3` C11 codegen, `.pyi` stubs, PEP 517/660 backend, compiler driver, wheel/sdist builders, CLI, `examples/fastmath`, unit + live `abi3` tests), `v0.2.0` (`pyblood audit`, automatic wheel auditing, `BLOOD_NO_RELR`/`BLOOD_CPU`/`--no-relr`/`--blood-cpu` controls, BloodUp toolchain fallback, fat Mach-O reader, incremental `develop` cache, `[bool]` slice validation, E2E DLL -> `.pyd` -> `.whl` -> import test), `v0.3.0` (sink-callback `str`/`bytes` returns, `fails` error-channel exception mapping, `std.hot` `PyType_Spec` classes, opt-in free-threaded `Py_MOD_GIL_NOT_USED`, Blood `v0.0.29` `BLOOD_ALIGNAS` header compatibility), `v0.4.0` (`packages/blood-py` helper package, `docs/bench.py` + `docs/bench_results.json`, `cibuildwheel` + `TargetZero1/bloodup@v1` template, `pyblood ci-template` / `init --with-ci`, Blood `v0.0.30` AArch64 Clang floor check, `docs/LAUNCH.md`), `v1.0.0` (`pyblood --version`, isolated wheel integrity/import tests, `docs/PYPI.md` publish runbook + `1.x` compatibility contract, Blood `d11d000` / `87de5da` trap-mode & `bool` notes).
+- **Links:** [PyPI Checklist](docs/PYPI.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/TargetZero1/pyblood/issues/new/choose) · [BloodUp](https://github.com/TargetZero1/bloodup)
 
 ## Star History
 

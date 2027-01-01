@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from pyblood import __version__
 from pyblood.audit import audit_wheel, format_audit_report
 from pyblood.backend import build_extension, build_sdist, build_wheel
 from pyblood.ci_template import render_cibuildwheel_workflow
@@ -203,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pyblood",
         description="Compile Blood functions into native Python abi3 wheels",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Create a starter Blood + Python extension project")

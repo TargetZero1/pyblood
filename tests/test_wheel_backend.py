@@ -117,7 +117,7 @@ class TestWheelAndSdist(unittest.TestCase):
             sdist_name = self_build_sdist(str(out))
             self.assertTrue((out / whl_name).is_file())
             self.assertTrue((out / sdist_name).is_file())
-            self.assertEqual(whl_name, "pyblood-0.4.0-py3-none-any.whl")
+            self.assertEqual(whl_name, "pyblood-1.0.0-py3-none-any.whl")
 
 
 if __name__ == "__main__":
