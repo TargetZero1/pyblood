@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -17,9 +18,13 @@ from pyblood.compiler import (
     find_host_compiler,
     find_python_include,
     find_windows_abi3_lib,
+    normalize_machine,
     normalize_os,
     select_blood_emit_kind,
 )
+
+_APPLE_CLANG_RE = re.compile(r"Apple clang version\s+(\d+)\.(\d+)", re.IGNORECASE)
+_UPSTREAM_CLANG_RE = re.compile(r"\bclang version\s+(\d+)\.(\d+)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -99,14 +104,71 @@ def _check_blood() -> list[CheckResult]:
     return results
 
 
-def _check_compiler() -> CheckResult:
+def parse_clang_version(banner: str) -> tuple[bool, tuple[int, int]] | None:
+    """Parse (is_apple_clang, (major, minor)) from a `clang --version` banner."""
+    if m := _APPLE_CLANG_RE.search(banner):
+        return (True, (int(m.group(1)), int(m.group(2))))
+    if m := _UPSTREAM_CLANG_RE.search(banner):
+        return (False, (int(m.group(1)), int(m.group(2))))
+    return None
+
+
+def check_aarch64_clang_floor(os_name: str, machine: str, banner: str) -> CheckResult | None:
+    """Check Blood v0.0.30's non-Windows AArch64 Clang 18+ / Apple Clang 17+ floor."""
+    norm_os = normalize_os(os_name)
+    norm_arch = normalize_machine(machine)
+    if norm_os not in ("linux", "darwin") or norm_arch != "arm64":
+        return None
+    parsed = parse_clang_version(banner)
+    if parsed is None:
+        return CheckResult(
+            "aarch64-clang-floor",
+            "warn",
+            "could not parse clang version banner",
+            "Blood v0.0.30 requires Clang 18+ or Apple Clang 17+ on non-Windows AArch64",
+        )
+    is_apple, ver = parsed
+    label = "Apple Clang" if is_apple else "Clang"
+    floor = (17, 0) if is_apple else (18, 0)
+    if ver >= floor:
+        return CheckResult(
+            "aarch64-clang-floor",
+            "ok",
+            f"{label} {ver[0]}.{ver[1]} meets Blood v0.0.30 floor ({floor[0]}+)",
+        )
+    hint = (
+        "Install Xcode / Command Line Tools with Apple Clang 17+ or set BLOOD_CC"
+        if is_apple
+        else (
+            "Blood v0.0.30 requires Clang 18+ on Linux arm64 "
+            "(install clang-19/lld-19 or set BLOOD_CC)"
+        )
+    )
+    return CheckResult(
+        "aarch64-clang-floor",
+        "warn",
+        f"{label} {ver[0]}.{ver[1]} is below Blood v0.0.30 floor ({floor[0]}+)",
+        hint,
+    )
+
+
+def _check_compiler() -> list[CheckResult]:
     try:
         cc = find_host_compiler()
-        return CheckResult("c-compiler", "ok", f"{cc.kind}: {cc.executable}")
     except CompileError as exc:
         vcvars = discover_vcvars64() if normalize_os() == "windows" else None
         hint = f"Found vcvars64 at {vcvars}" if vcvars else ""
-        return CheckResult("c-compiler", "error", str(exc), hint)
+        return [CheckResult("c-compiler", "error", str(exc), hint)]
+    out = [CheckResult("c-compiler", "ok", f"{cc.kind}: {cc.executable}")]
+    if cc.kind == "clang":
+        proc = subprocess.run(
+            [cc.executable, "--version"], capture_output=True, text=True, check=False
+        )
+        banner = (proc.stdout or proc.stderr).strip()
+        floor_res = check_aarch64_clang_floor(normalize_os(), platform.machine(), banner)
+        if floor_res is not None:
+            out.append(floor_res)
+    return out
 
 
 def _check_platform_notes() -> list[CheckResult]:
@@ -173,7 +235,7 @@ def run_doctor() -> list[CheckResult]:
     results: list[CheckResult] = []
     results.extend(_check_python())
     results.extend(_check_blood())
-    results.append(_check_compiler())
+    results.extend(_check_compiler())
     results.extend(_check_platform_notes())
     return results
 

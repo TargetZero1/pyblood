@@ -5,7 +5,7 @@ build-backend = "pyblood._self_build"
 
 [project]
 name = "pyblood"
-version = "0.3.0"
+version = "0.4.0"
 description = "Compile Blood functions into native Python abi3 wheels"
 readme = "README.md"
 requires-python = ">=3.10"

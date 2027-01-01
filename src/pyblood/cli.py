@@ -11,6 +11,7 @@ from typing import Any
 
 from pyblood.audit import audit_wheel, format_audit_report
 from pyblood.backend import build_extension, build_sdist, build_wheel
+from pyblood.ci_template import render_cibuildwheel_workflow
 from pyblood.codegen_c import python_name_for_export
 from pyblood.config import load_config
 from pyblood.doctor import format_doctor_text, run_doctor
@@ -19,8 +20,29 @@ from pyblood.scaffold import scaffold_project
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
-    root = scaffold_project(args.name, target_dir=args.dir, min_python=args.min_python)
+    root = scaffold_project(
+        args.name,
+        target_dir=args.dir,
+        min_python=args.min_python,
+        with_ci=args.with_ci,
+    )
     print(f"created PyBlood project at {root}")
+    return 0
+
+
+def _cmd_ci_template(args: argparse.Namespace) -> int:
+    text = render_cibuildwheel_workflow(
+        project_name=args.name,
+        min_python=args.min_python,
+        free_threaded=args.free_threaded,
+    )
+    if args.out:
+        out_path = Path(args.out).resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+        print(f"wrote {out_path}")
+    else:
+        print(text, end="")
     return 0
 
 
@@ -187,7 +209,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("name", help="Python module and Blood package name")
     p_init.add_argument("--dir", default=None, help="Destination directory")
     p_init.add_argument("--min-python", default="3.11", help="Minimum Python version (3.10-3.13)")
+    p_init.add_argument(
+        "--with-ci",
+        action="store_true",
+        help="Include cibuildwheel + BloodUp GitHub Actions workflow template",
+    )
     p_init.set_defaults(func=_cmd_init)
+
+    p_ci = sub.add_parser("ci-template", help="Emit a cibuildwheel + BloodUp workflow template")
+    p_ci.add_argument("--name", default="my_ext", help="Extension project name")
+    p_ci.add_argument("--min-python", default="3.11", help="Minimum Python version")
+    p_ci.add_argument("--free-threaded", action="store_true", help="Enable cp313t/3.14t builds")
+    p_ci.add_argument("--out", default=None, help="Optional file path to write YAML")
+    p_ci.set_defaults(func=_cmd_ci_template)
 
     p_insp = sub.add_parser("inspect-header", help="Parse and inspect a Blood-emitted .h header")
     p_insp.add_argument("header", help="Path to <mod>_blood.h")

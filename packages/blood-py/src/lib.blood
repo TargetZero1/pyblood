@@ -1,0 +1,33 @@
+namespace blood_py;
+
+// Optional helper constants and conventions for Blood extensions built with PyBlood.
+// Verified against Blood v0.0.28 / v0.0.30 syntax:
+// - `@export` functions are non-generic and free of `fails` clauses
+// - Use an `mut err_code: i32` out-param paired with `[tool.pyblood.errors]`
+// - Return variable-length `str`/`bytes` in one pass via a sink callback + `ctx`
+// - Expose stateful `std.hot` objects as `<stem>_new` / `<stem>_drop` handle pairs
+
+pub const ERR_OK: i32 = 0i32
+pub const ERR_NOT_FOUND: i32 = 1i32
+pub const ERR_INVALID_ARG: i32 = 2i32
+pub const ERR_OVERFLOW: i32 = 3i32
+pub const ERR_LIMIT: i32 = 4i32
+pub const ERR_CLOSED: i32 = 5i32
+pub const ERR_INTERNAL: i32 = 6i32
+
+pub fn is_ok(code: i32) -> bool {
+    code == ERR_OK
+}
+
+pub fn err_code_name(code: i32) -> str {
+    match code {
+        0i32 => "ok"
+        1i32 => "not found"
+        2i32 => "invalid argument"
+        3i32 => "overflow"
+        4i32 => "limit exceeded"
+        5i32 => "handle closed"
+        6i32 => "internal error"
+        _ => "unknown error"
+    }
+}

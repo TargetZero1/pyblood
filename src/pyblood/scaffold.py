@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from pyblood.ci_template import render_cibuildwheel_workflow
+
 _VALID_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
@@ -124,6 +126,7 @@ def scaffold_project(
     name: str,
     target_dir: Path | str | None = None,
     min_python: str = "3.11",
+    with_ci: bool = False,
 ) -> Path:
     """Create a starter PyBlood extension project directory."""
     if not _VALID_NAME_RE.match(name):
@@ -145,4 +148,11 @@ def scaffold_project(
     (root / "src" / "lib.blood").write_text(_render_lib_blood(name), encoding="utf-8")
     (root / "python" / name / "__init__.py").write_text(_render_init_py(name), encoding="utf-8")
     (root / ".gitignore").write_text(_render_gitignore(), encoding="utf-8")
+    if with_ci:
+        wf_dir = root / ".github" / "workflows"
+        wf_dir.mkdir(parents=True, exist_ok=True)
+        (wf_dir / "wheels.yml").write_text(
+            render_cibuildwheel_workflow(name, min_python=min_python),
+            encoding="utf-8",
+        )
     return root

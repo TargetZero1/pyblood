@@ -1,0 +1,68 @@
+{
+  "note": "Measured using PyBlood's real C11 abi3 shim (Py_LIMITED_API 0x030B0000, METH_FASTCALL, GIL release, Py_buffer, PyType_Spec, sink callback) linked against a C kernel matching the examples/fastmath + v0.3.0 Counter ABI. Blood LLVM backend uses the identical C ABI.",
+  "python": "3.12.10",
+  "os": "Windows 11",
+  "arch": "AMD64",
+  "compiler": "msvc",
+  "runs_per_bench": 5,
+  "quick": false,
+  "numpy_installed": true,
+  "cython_installed": false,
+  "extension_size_bytes": 20992,
+  "results": [
+    {
+      "benchmark": "add",
+      "size": "1 call",
+      "pyblood_ms": 0.0002,
+      "python_ms": 0.0,
+      "speedup_vs_python": 0.0,
+      "stdlib_ms": null,
+      "numpy_ms": null
+    },
+    {
+      "benchmark": "dot",
+      "size": "100000 f64",
+      "pyblood_ms": 0.0935,
+      "python_ms": 7.1831,
+      "speedup_vs_python": 76.82,
+      "stdlib_ms": 3.7952,
+      "numpy_ms": 0.2712
+    },
+    {
+      "benchmark": "scale_inplace",
+      "size": "100000 f64",
+      "pyblood_ms": 0.023,
+      "python_ms": 11.7521,
+      "speedup_vs_python": 510.96,
+      "stdlib_ms": null,
+      "numpy_ms": 0.0246
+    },
+    {
+      "benchmark": "count_byte",
+      "size": "1048576 bytes",
+      "pyblood_ms": 0.6905,
+      "python_ms": 29.9968,
+      "speedup_vs_python": 43.44,
+      "stdlib_ms": 0.5835,
+      "numpy_ms": null
+    },
+    {
+      "benchmark": "greet_sink_str",
+      "size": "1 call",
+      "pyblood_ms": 0.0003,
+      "python_ms": 0.0,
+      "speedup_vs_python": 0.0,
+      "stdlib_ms": null,
+      "numpy_ms": null
+    },
+    {
+      "benchmark": "counter_100_adds",
+      "size": "with + 100 calls",
+      "pyblood_ms": 0.0183,
+      "python_ms": 0.008,
+      "speedup_vs_python": 0.44,
+      "stdlib_ms": null,
+      "numpy_ms": null
+    }
+  ]
+}

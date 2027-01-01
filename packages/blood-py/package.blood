@@ -1,0 +1,6 @@
+Package {
+    name: "blood_py"
+    version: "0.4.0"
+    caps: []
+    ffi: Ffi {}
+}

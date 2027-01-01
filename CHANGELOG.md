@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+- Optional Blood helper package under `packages/blood-py/` (mirroring upstream `tools/blood-swift` layout) with `ERR_*` constants, `is_ok`, `err_code_name`, and documented wire conventions for sinks, error channels, and `std.hot` handle classes.
+- Reproducible benchmark suite `docs/bench.py` (`--runs`, `--quick`, `--json`) and measured Windows 11 x64 baseline `docs/bench_results.json` comparing Pure Python, stdlib (`math.sumprod`, `bytes.count`), NumPy, and PyBlood's real C11 `abi3` shim (`dot` 76.8x, `scale_inplace` 511.0x, `count_byte` 43.4x vs pure Python).
+- `cibuildwheel` + `TargetZero1/bloodup@v1` consumer workflow generator (`src/pyblood/ci_template.py`), reference copy at `templates/cibuildwheel-bloodup.yml`, `pyblood ci-template` CLI command, and `pyblood init --with-ci`.
+- Blood `v0.0.30` non-Windows AArch64 Clang 18+ / Apple Clang 17+ floor check in `pyblood doctor` (`parse_clang_version` and `check_aarch64_clang_floor`).
+- Launch kit drafts in `docs/LAUNCH.md` (Show HN, `r/Python` showcase thread, zero-link `r/SideProject`, and blog walkthrough outline).
+- `tests/test_v040_features.py` covering Clang floor checks, `init --with-ci`, `ci-template`, `packages/blood-py`, and `docs/bench.py --quick`.
+
+### Changed
+- Bumped package and wheel generator metadata to `0.4.0`.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added

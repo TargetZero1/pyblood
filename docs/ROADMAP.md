@@ -27,10 +27,11 @@ PyBlood ships in focused vertical slices from a working PEP 517/660 `abi3` bridg
 - [x] Upstream Blood `v0.0.29` header compatibility (`BLOOD_ALIGNAS` / `BLOOD_ALIGN` / function-like macros).
 
 ## Cycle 4 (`v0.4.0`)
-- [ ] Optional Blood helper package (`@derive(pyblood.Export)` matching `tools/blood-swift`).
-- [ ] Reproducible Python vs Blood vs Cython/NumPy benchmark suite (`docs/bench.py`).
-- [ ] `cibuildwheel` + `TargetZero1/bloodup@v1` scaffold template.
-- [ ] `docs/LAUNCH.md` drafts.
+- [x] Optional Blood helper package (`packages/blood-py/`, following `tools/blood-swift` opt-in layout with `ERR_*` constants and documented wire conventions).
+- [x] Reproducible benchmark suite (`docs/bench.py`) and measured `docs/bench_results.json`.
+- [x] `cibuildwheel` + `TargetZero1/bloodup@v1` scaffold template (`templates/cibuildwheel-bloodup.yml`, `pyblood ci-template`, `pyblood init --with-ci`).
+- [x] Blood `v0.0.30` non-Windows AArch64 Clang 18+ / Apple Clang 17+ floor check in `pyblood doctor`.
+- [x] `docs/LAUNCH.md` drafts.
 
 ## Milestone (`v1.0.0`)
 - [ ] Hardened release across Windows, Linux, and macOS plus PyPI publish checklist.

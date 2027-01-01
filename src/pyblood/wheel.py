@@ -202,7 +202,7 @@ def format_metadata(
     return "\n".join(lines)
 
 
-def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.3.0") -> str:
+def format_wheel_file(tag: str, root_is_purelib: bool, generator: str = "pyblood 0.4.0") -> str:
     """Render dist-info/WHEEL content."""
     pure = "true" if root_is_purelib else "false"
     return "\n".join(
